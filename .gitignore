@@ -1,0 +1,18 @@
+.env
+.env.local
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+node_modules/
+dist/
+coverage/
+.DS_Store
+
+# Ignore dependency symlinks as well as directories
+node_modules

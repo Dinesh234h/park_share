@@ -1,0 +1,53 @@
+from datetime import datetime,timedelta,time,timezone
+from zoneinfo import ZoneInfo
+from decimal import Decimal,ROUND_HALF_UP
+from math import radians,sin,cos,asin,sqrt
+from sqlalchemy import select, update,text
+from app.models.market import Booking,Space
+from app.database import utc_now
+from fastapi import HTTPException
+IST=ZoneInfo('Asia/Kolkata')
+AREAS={'Indiranagar':(12.9784,77.6408),'Koramangala':(12.9352,77.6245),'Jayanagar':(12.9250,77.5838),'Whitefield':(12.9698,77.7500),'Mallathahalli':(12.9528,77.5031)}
+def rounded(n): return int(Decimal(n).quantize(Decimal(1),rounding=ROUND_HALF_UP))
+def pricing(rate,seconds,commission=1500):
+    b=rounded(Decimal(rate)*Decimal(str(seconds))/3600)
+    c=rounded(Decimal(b)*commission/10000)
+    return {'gross':b,'commission':c,'payout':b-c}
+def overlap(a,b,c,d): return a<d and c<b
+def distance(lat,lon,lat2,lon2):
+    a=sin(radians(lat2-lat)/2)**2+cos(radians(lat))*cos(radians(lat2))*sin(radians(lon2-lon)/2)**2
+    return 12742*asin(sqrt(max(0,min(1,a))))
+def trust(identity,permission,expiry,access,conflict=False,now=None):
+    now=now or utc_now()
+    if identity=='fraud' or permission=='refused': return 'REJECTED'
+    if identity!='verified' or permission!='verified' or not expiry or expiry<=now: return 'VERIFY_FIRST'
+    if not access.strip() or conflict: return 'MODIFY_LISTING'
+    return 'LIVE'
+def live(s):
+    return s.status=='LIVE' and trust(s.identity,s.permission,s.permission_expiry,s.access)=='LIVE'
+def within(s,start,end):
+    if not start.tzinfo or not end.tzinfo or start>=end:return False
+    a=start.astimezone(IST); b=end.astimezone(IST)
+    for day in [a.date()-timedelta(days=1),a.date()]:
+        if day.weekday() not in s.days: continue
+        op=time.fromisoformat(s.opens);cl=time.fromisoformat(s.closes)
+        x=datetime.combine(day,op,IST); y=datetime.combine(day+timedelta(days=cl<=op),cl,IST)
+        if x<=a and b<=y:
+            return not any(overlap(start,end,datetime.fromisoformat(z['start']),datetime.fromisoformat(z['end'])) for z in s.blackouts)
+    return False
+def validate_time(start,end,config,now=None):
+    now=now or utc_now()
+    if not start.tzinfo or not end.tzinfo or start<now or end>now+timedelta(days=90) or (end-start).total_seconds()<config.min_booking_minutes*60:
+        raise HTTPException(422,'Choose a future interval of at least the minimum duration inside 90 days.')
+def lock_space(db,id):
+    # SQLite uses a database writer lock; PostgreSQL serializes all writes per physical bay.
+    if db.bind.dialect.name=='sqlite':
+        db.execute(text('UPDATE spaces SET rate=rate WHERE id=:id'),{'id':id})
+    return db.scalar(select(Space).where(Space.id==id).with_for_update().execution_options(populate_existing=True))
+def cleanup(db,now=None,space_id=None):
+    now=now or utc_now()
+    q=update(Booking).where(Booking.status=='HELD',Booking.expires<=now)
+    if space_id is not None:q=q.where(Booking.space_id==space_id)
+    db.execute(q.values(status='EXPIRED',payment='EXPIRED'))
+def conflict(db,id,start,end):
+    return db.scalar(select(Booking.id).where(Booking.space_id==id,Booking.start<end,Booking.end>start,((Booking.status.in_(['CONFIRMED','ACTIVE']))|((Booking.status=='HELD')&(Booking.expires>utc_now())))).limit(1))

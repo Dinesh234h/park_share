@@ -1,0 +1,292 @@
+from datetime import datetime,timedelta
+from typing import Literal
+from pydantic import BaseModel,Field,field_validator,model_validator,ConfigDict
+from fastapi import APIRouter,HTTPException,Request,Query
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select,func
+from app.core.dependencies import CurrentUser,AdminUser
+from app.database import DB,utc_now
+from app.models import User,AuditLog,Space,Booking,Ledger,Vehicle,Dispute,GuardAssignment
+from app.models.market import uid
+from app.services.accounts import audit
+from app.services.configuration import read_marketplace_config
+from app.services.market import *
+import hashlib,hmac,io,base64,os
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
+from reportlab.graphics import renderSVG
+from reportlab.pdfgen import canvas
+
+router=APIRouter(tags=['Marketplace'])
+def fail(code,msg): raise HTTPException(code,msg)
+def roles(u):return {x.name for x in u.roles}
+def require(u,*r):
+    if not roles(u).intersection(r):fail(403,'Action is not permitted for your role.')
+def scoped(db,u,s):
+    return 'admin' in roles(u) or s.owner_id==u.id or ('guard' in roles(u) and db.get(GuardAssignment,(u.id,s.owner_id,s.building)) is not None)
+def own(db,u,b):
+    return b.driver_id==u.id or scoped(db,u,db.get(Space,b.space_id))
+def get_booking(db,u,id):
+    b=db.get(Booking,id)
+    if not b or not own(db,u,b):fail(404,'Booking not found.')
+    return b
+def model(row,keys):return {k:getattr(row,k) for k in keys.split()}
+def space_view(s,private=False):
+    d=model(s,'id name area kind building bay vehicle covered rate days opens closes status')
+    d.update(lat=round(s.lat,2),lon=round(s.lon,2),verified=live(s))
+    if private:d.update(model(s,'address access identity permission permission_expiry evidence reason blackouts'))
+    return d
+def booking_view(db,b,u,secret):
+    s=db.get(Space,b.space_id);d=model(b,'id group_id space_id start end expires status payment rate gross commission payout entry exit overstay rating review')
+    d.update(space=s.name,area=s.area,bay=s.bay,vehicle=db.get(Vehicle,b.vehicle_id).label)
+    if b.driver_id==u.id and b.status in ('CONFIRMED','ACTIVE','COMPLETED'):
+        d.update(address=s.address,access=s.access)
+        if b.status in ('CONFIRMED','ACTIVE'):
+            d['otp']=otp(b,secret,'entry' if b.status=='CONFIRMED' else 'exit')
+            qr=QrCodeWidget(d['otp']);x0,y0,x1,y1=qr.getBounds()
+            drawing=Drawing(110,110,transform=[110/(x1-x0),0,0,110/(y1-y0),0,0]);drawing.add(qr)
+            d['qr']='data:image/svg+xml;base64,'+base64.b64encode(renderSVG.drawToString(drawing).encode()).decode()
+    if 'guard' in roles(u): 
+        for k in ('gross','commission','payout','rate','overstay','review','rating','payment'):d.pop(k,None)
+    return d
+def otp(b,secret,purpose):
+    n=int(hmac.new(secret.encode(),f'{b.id}:{b.credential_version}:{purpose}'.encode(),hashlib.sha256).hexdigest()[:12],16)
+    return str(n%1000000).zfill(6)
+class Strict(BaseModel): model_config=ConfigDict(extra='forbid')
+class Listing(Strict):
+    name:str=Field(min_length=2,max_length=100)
+    area:Literal['Indiranagar','Koramangala','Jayanagar','Whitefield','Mallathahalli']
+    kind:Literal['Residential','Commercial']='Residential'
+    building:str=Field(default='',max_length=80)
+    bay:str=Field(default='',max_length=40)
+    address:str=Field(min_length=3,max_length=200)
+    vehicle:Literal['Car','SUV','Two-wheeler']='Car'
+    covered:bool=True
+    rate:int=Field(ge=500,le=50000)
+    days:list[int]=Field(min_length=1,max_length=7)
+    opens:str='10:00'
+    closes:str='18:00'
+    access:str=Field(max_length=120)
+    evidence:str=Field(min_length=3,max_length=250)
+    @field_validator('days')
+    @classmethod
+    def valid_days(cls,v):
+        if any(x not in range(7) for x in v) or len(set(v))!=len(v):raise ValueError('Invalid weekdays.')
+        return v
+    @field_validator('opens','closes')
+    @classmethod
+    def valid_time(cls,v):
+        if len(v)!=5 or time.fromisoformat(v).strftime('%H:%M')!=v:raise ValueError('Use HH:MM.')
+        return v
+def insert_listing(db,u,body):
+    cfg=read_marketplace_config(db)
+    if not cfg.min_hourly_paise<=body.rate<=cfg.max_hourly_paise:fail(422,'Rate outside configured range.')
+    data=body.model_dump();la,lo=AREAS[body.area]
+    if not data['bay']:data['bay']='B-'+uid()[:7]
+    if db.scalar(select(Space).where(Space.owner_id==u.id,Space.building==data['building'],Space.bay==data['bay'])):fail(409,'Duplicate bay.')
+    s=Space(owner_id=u.id,lat=la+.001,lon=lo-.001,**data)
+    db.add(s);db.flush();audit(db,u.id,'space.submitted',s.id)
+    return s
+@router.get('/spaces')
+def spaces(db:DB,u:CurrentUser):
+    require(u,'owner','manager','admin')
+    q=select(Space)
+    if 'admin' not in roles(u):q=q.where(Space.owner_id==u.id)
+    return [space_view(s,True) for s in db.scalars(q)]
+@router.post('/spaces',status_code=201)
+def create_space(body:Listing,db:DB,u:CurrentUser):
+    require(u,'owner','manager');s=insert_listing(db,u,body);db.commit();return space_view(s,True)
+@router.post('/spaces/bulk',status_code=201)
+def bulk(body:list[Listing],db:DB,u:CurrentUser):
+    require(u,'manager')
+    if not 1<=len(body)<=100:fail(422,'1–100 bays per import.')
+    result=[space_view(insert_listing(db,u,x),True) for x in body];db.commit();return result
+class Decision(Strict):
+    identity:Literal['verified','pending','fraud']
+    permission:Literal['verified','pending','refused']
+    reason:str=Field(min_length=3,max_length=250)
+@router.post('/admin/spaces/{id}/decision')
+def decision(id:str,body:Decision,db:DB,u:AdminUser):
+    s=lock_space(db,id)
+    if not s:fail(404,'Space not found.')
+    s.identity=body.identity;s.permission=body.permission;s.permission_expiry=utc_now()+timedelta(days=365) if body.permission=='verified' else None
+    s.status=trust(s.identity,s.permission,s.permission_expiry,s.access);s.reason=body.reason
+    audit(db,u.id,'space.review.'+s.status,s.id);db.commit();return space_view(s,True)
+class Pause(Strict):paused:bool
+@router.post('/spaces/{id}/pause')
+def pause(id:str,body:Pause,db:DB,u:CurrentUser):
+    s=lock_space(db,id)
+    if not s or s.owner_id!=u.id:fail(404,'Space not found.')
+    if s.status not in ('LIVE','PAUSED'):fail(409,'Only approved spaces can be paused.')
+    if not body.paused and trust(s.identity,s.permission,s.permission_expiry,s.access)!='LIVE':fail(409,'Review required.')
+    s.status='PAUSED' if body.paused else 'LIVE';audit(db,u.id,'space.'+s.status,s.id);db.commit();return space_view(s,True)
+class Window(Strict):
+    start:datetime
+    end:datetime
+@router.post('/spaces/{id}/blackout')
+def blackout(id:str,body:Window,db:DB,u:CurrentUser):
+    s=lock_space(db,id)
+    if not s or s.owner_id!=u.id:fail(404,'Space not found.')
+    validate_time(body.start,body.end,read_marketplace_config(db))
+    if conflict(db,id,body.start,body.end):fail(409,'Existing reservation conflicts with this closure.')
+    s.blackouts=[*s.blackouts,{'start':body.start.isoformat(),'end':body.end.isoformat()}];audit(db,u.id,'space.blackout',id);db.commit();return space_view(s,True)
+@router.get('/search')
+def search(db:DB,area:str,start:datetime,end:datetime,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),sort:str='recommended'):
+    cfg=read_marketplace_config(db);validate_time(start,end,cfg)
+    if area not in AREAS:fail(422,'Choose a Bengaluru pilot locality.')
+    la,lo=AREAS[area];out=[]
+    for s in db.scalars(select(Space).where(Space.status=='LIVE',Space.vehicle==vehicle)):
+        d=distance(la,lo,s.lat,s.lon)
+        if d>radius or not live(s) or not within(s,start,end) or conflict(db,s.id,start,end):continue
+        rating=db.scalar(select(func.avg(Booking.rating)).join(Space,Booking.space_id==Space.id).where(Space.owner_id==s.owner_id,Booking.rating!=None))
+        out.append({**space_view(s),'distance':round(d,3),'rating':round(rating or cfg.default_rating_tenths/10,1),'new_owner':rating is None,'gross':pricing(s.rate,(end-start).total_seconds(),cfg.commission_bps)['gross']})
+    maxprice=max([x['rate'] for x in out],default=1)
+    for x in out:
+        x['components']=[cfg.distance_weight/100*(1-x['distance']/radius),cfg.price_weight/100*(1-x['rate']/maxprice),cfg.rating_weight/100*x['rating']/5,cfg.verified_weight/100]
+        x['score']=round(sum(x['components']),4)
+    key={'price':lambda x:x['rate'],'distance':lambda x:x['distance'],'rating':lambda x:-x['rating']}.get(sort,lambda x:-x['score'])
+    return sorted(out,key=lambda x:(key(x),x['distance'],x['rate'],x['id']))
+class VehicleInput(Strict):
+    label:str=Field(min_length=2,max_length=80)
+    category:Literal['Car','SUV','Two-wheeler']
+@router.get('/vehicles')
+def vehicles(db:DB,u:CurrentUser):
+    require(u,'driver');return [model(v,'id label category') for v in db.scalars(select(Vehicle).where(Vehicle.driver_id==u.id))]
+@router.post('/vehicles',status_code=201)
+def add_vehicle(body:VehicleInput,db:DB,u:CurrentUser):
+    require(u,'driver');v=Vehicle(driver_id=u.id,**body.model_dump());db.add(v);db.commit();return model(v,'id label category')
+class Reservation(Strict):
+    space_id:str
+    vehicle_id:str
+    windows:list[Window]=Field(min_length=1,max_length=31)
+def check_reservation(db,u,body,locking=False):
+    require(u,'driver');s=lock_space(db,body.space_id) if locking else db.get(Space,body.space_id)
+    v=db.get(Vehicle,body.vehicle_id);cfg=read_marketplace_config(db)
+    if not v or v.driver_id!=u.id:fail(404,'Vehicle not found.')
+    if not s or not live(s):fail(409,'Space is not available or approved.')
+    if v.category!=s.vehicle:fail(422,'Vehicle incompatible.')
+    if s.owner_id==u.id:fail(403,'You cannot rent your own bay.')
+    windows=sorted(body.windows,key=lambda w:w.start)
+    for i,w in enumerate(windows):
+        validate_time(w.start,w.end,cfg)
+        if not within(s,w.start,w.end):fail(409,'Requested time is outside available hours or blocked.')
+        if conflict(db,s.id,w.start,w.end):fail(409,'Bay already held or booked for the interval.')
+        if i and overlap(windows[i-1].start,windows[i-1].end,w.start,w.end):fail(422,'Requested nights overlap.')
+    return s,cfg,windows
+@router.post('/quotes')
+def quote(body:Reservation,db:DB,u:CurrentUser):
+    s,cfg,windows=check_reservation(db,u,body)
+    parts=[pricing(s.rate,(w.end-w.start).total_seconds(),cfg.commission_bps) for w in windows]
+    return {k:sum(p[k] for p in parts) for k in ('gross','commission','payout')}|{'rate':s.rate,'occurrences':len(parts),'mode':'LOCAL_DEMO','hold_minutes':cfg.hold_minutes}
+@router.post('/bookings',status_code=201)
+def hold(body:Reservation,db:DB,u:CurrentUser,request:Request):
+    s,cfg,windows=check_reservation(db,u,body,True);cleanup(db,space_id=s.id);group=uid();result=[]
+    for w in windows:
+        b=Booking(group_id=group,space_id=s.id,driver_id=u.id,vehicle_id=body.vehicle_id,start=w.start,end=w.end,expires=utc_now()+timedelta(minutes=cfg.hold_minutes),rate=s.rate,policy=cfg.model_dump(),**pricing(s.rate,(w.end-w.start).total_seconds(),cfg.commission_bps))
+        db.add(b);db.flush();audit(db,u.id,'booking.held',b.id);result.append(booking_view(db,b,u,request.app.state.settings.jwt_secret))
+    db.commit();return result
+class Pay(Strict):success:bool=True
+@router.post('/bookings/{id}/pay')
+def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
+    if os.getenv('PARKSHARE_ENV')=='production':fail(503,'Local demo payments are disabled in production.')
+    b=get_booking(db,u,id)
+    if b.driver_id!=u.id:fail(403,'Only the driver can pay.')
+    s=lock_space(db,b.space_id)
+    group=list(db.scalars(select(Booking).where(Booking.group_id==b.group_id).execution_options(populate_existing=True)))
+    if all(x.payment=='CAPTURED' for x in group):return [booking_view(db,x,u,request.app.state.settings.jwt_secret) for x in group]
+    if not live(s) or any(x.status!='HELD' or x.expires<=utc_now() for x in group):fail(409,'Hold expired or listing permission changed. Search again.')
+    for x in group:
+        if body.success:
+            x.status='CONFIRMED';x.payment='CAPTURED'
+            db.add(Ledger(booking_id=x.id,kind='CAPTURE',gross=x.gross,commission=x.commission,payout=x.payout))
+        else:x.status='CANCELLED';x.payment='FAILED'
+        audit(db,u.id,'payment.'+x.payment,x.id)
+    db.commit();return [booking_view(db,x,u,request.app.state.settings.jwt_secret) for x in group]
+@router.get('/bookings')
+def bookings(db:DB,u:CurrentUser,request:Request):
+    cleanup(db);db.commit()
+    return [booking_view(db,b,u,request.app.state.settings.jwt_secret) for b in db.scalars(select(Booking).order_by(Booking.created_at.desc())) if own(db,u,b)]
+@router.post('/bookings/{id}/cancel')
+def cancel(id:str,db:DB,u:CurrentUser,request:Request):
+    b=get_booking(db,u,id)
+    if 'guard' in roles(u):fail(403,'Guards cannot cancel bookings.')
+    lock_space(db,b.space_id);db.refresh(b)
+    if b.status=='CANCELLED':return booking_view(db,b,u,request.app.state.settings.jwt_secret)
+    if b.status not in ('HELD','CONFIRMED'):fail(409,'Booking cannot be cancelled now.')
+    if b.payment=='CAPTURED':
+        full=b.driver_id!=u.id or (b.start-utc_now()).total_seconds()>=b.policy['cancellation_full_minutes']*60
+        amt=b.gross if full else rounded(Decimal(b.gross)*b.policy['cancellation_partial_bps']/10000)
+        c=rounded(Decimal(b.commission)*amt/b.gross)
+        db.add(Ledger(booking_id=b.id,kind='REFUND',gross=-amt,commission=-c,payout=-(amt-c)))
+        b.payment='REFUNDED' if full else 'PARTIAL_REFUND'
+    else:b.payment='RELEASED'
+    b.status='CANCELLED';audit(db,u.id,'booking.cancelled',b.id);db.commit();return booking_view(db,b,u,request.app.state.settings.jwt_secret)
+class Access(Strict):
+    otp:str=Field(pattern=r'^\d{6}$')
+    vehicle:str
+    purpose:Literal['entry','exit']
+@router.post('/bookings/{id}/access')
+def access(id:str,body:Access,db:DB,u:CurrentUser,request:Request):
+    require(u,'guard','owner','manager')
+    b=get_booking(db,u,id);s=lock_space(db,b.space_id)
+    if not scoped(db,u,s):fail(403,'Outside your assigned building.')
+    db.refresh(b);now=utc_now()
+    request.app.state.access_limiter.check([(f'{u.id}:{id}',5)])
+    if not hmac.compare_digest(body.otp,otp(b,request.app.state.settings.jwt_secret,body.purpose)) or body.vehicle!=db.get(Vehicle,b.vehicle_id).label:fail(403,'Invalid access credential or vehicle.')
+    if body.purpose=='entry':
+        if b.status!='CONFIRMED' or not live(s) or now<b.start or now>b.start+timedelta(minutes=b.policy['no_show_minutes']):fail(409,'Entry is outside allowed booking state or time.')
+        if db.scalar(select(Booking.id).where(Booking.space_id==s.id,Booking.status=='ACTIVE')):fail(409,'Bay is physically occupied.')
+        b.status='ACTIVE';b.entry=now
+    else:
+        if b.status!='ACTIVE':fail(409,'Check in before checkout.')
+        b.status='COMPLETED';b.exit=now
+        extra=max(0,(now-b.end).total_seconds()-b.policy['overstay_grace_minutes']*60)
+        b.overstay=rounded(Decimal(b.rate)*Decimal(str(extra))/3600*b.policy['overstay_multiplier_bps']/10000)
+    b.credential_version=uid();audit(db,u.id,'access.'+body.purpose,b.id);db.commit();return booking_view(db,b,u,request.app.state.settings.jwt_secret)
+class Review(Strict):
+    rating:int=Field(ge=1,le=5)
+    review:str=Field(max_length=500)
+@router.post('/bookings/{id}/review')
+def review(id:str,body:Review,db:DB,u:CurrentUser):
+    b=get_booking(db,u,id)
+    if b.driver_id!=u.id or b.status!='COMPLETED' or b.rating is not None:fail(409,'Review is available once after completion.')
+    b.rating=body.rating;b.review=body.review;audit(db,u.id,'review.created',id);db.commit();return {'status':'saved'}
+class Issue(Strict):reason:str=Field(min_length=5,max_length=500)
+@router.post('/bookings/{id}/dispute')
+def dispute(id:str,body:Issue,db:DB,u:CurrentUser):
+    b=get_booking(db,u,id);d=Dispute(booking_id=id,actor_id=u.id,reason=body.reason);db.add(d);db.flush();audit(db,u.id,'dispute.opened',d.id);db.commit();return {'id':d.id}
+@router.get('/disputes')
+def disputes(db:DB,u:CurrentUser):
+    return [model(d,'id booking_id reason status resolution') for d in db.scalars(select(Dispute)) if own(db,u,db.get(Booking,d.booking_id))]
+@router.post('/admin/disputes/{id}/resolve')
+def resolve(id:str,body:Issue,db:DB,u:AdminUser):
+    d=db.get(Dispute,id)
+    if not d:fail(404,'Dispute not found.')
+    d.status='RESOLVED';d.resolution=body.reason;audit(db,u.id,'dispute.resolved',id);db.commit();return model(d,'id status resolution')
+def report(db,u):
+    require(u,'owner','manager','admin')
+    q=select(Ledger).join(Booking).join(Space)
+    sq=select(Space)
+    if 'admin' not in roles(u):q=q.where(Space.owner_id==u.id);sq=sq.where(Space.owner_id==u.id)
+    entries=list(db.scalars(q));ss=list(db.scalars(sq))
+    return {'spaces':len(ss),'live':sum(live(s) for s in ss),'pending':sum(s.status in ('SUBMITTED','VERIFY_FIRST','MODIFY_LISTING') for s in ss),'gross':sum(e.gross for e in entries),'commission':sum(e.commission for e in entries),'payout':sum(e.payout for e in entries),'entries':[model(e,'booking_id kind gross commission payout time') for e in entries]}
+@router.get('/reports/earnings')
+def earnings(db:DB,u:CurrentUser):return report(db,u)
+def pdf(title,lines):
+    buf=io.BytesIO();c=canvas.Canvas(buf);c.setFont('Helvetica-Bold',18);c.drawString(40,800,title);c.setFont('Helvetica',11);y=770
+    for line in lines:
+        if y<45:c.showPage();c.setFont('Helvetica',11);y=800
+        c.drawString(40,y,str(line)[:100]);y-=19
+    c.save();buf.seek(0);return StreamingResponse(buf,media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="parkshare.pdf"'})
+@router.get('/reports/earnings.pdf')
+def earnings_pdf(db:DB,u:CurrentUser):
+    r=report(db,u);return pdf('ParkShare earnings statement',['LOCAL DEMO - no real funds',u.name,'Gross INR %.2f | Commission INR %.2f | Net INR %.2f'%(r['gross']/100,r['commission']/100,r['payout']/100)]+[f"{e['booking_id'][:8]} {e['kind']} INR {e['gross']/100:.2f}" for e in r['entries']])
+@router.get('/bookings/{id}/receipt.pdf')
+def receipt(id:str,db:DB,u:CurrentUser):
+    b=get_booking(db,u,id)
+    if 'guard' in roles(u):fail(403,'Not permitted.')
+    if b.payment not in ('CAPTURED','REFUNDED','PARTIAL_REFUND'):fail(409,'No captured payment.')
+    return pdf('ParkShare receipt',['LOCAL DEMO - no real funds',b.id,db.get(Space,b.space_id).name,str(b.start.astimezone(IST)),str(b.end.astimezone(IST)),f'INR {b.gross/100:.2f}',b.payment])
+@router.get('/admin/audit')
+def audit_list(db:DB,u:AdminUser):
+    return [model(a,'id actor_id action target created_at') for a in db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(100))]

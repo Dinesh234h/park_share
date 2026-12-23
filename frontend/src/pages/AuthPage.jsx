@@ -1,0 +1,58 @@
+import React,{useState} from 'react'
+import {Link,Navigate,useNavigate} from 'react-router-dom'
+import {ArrowRight, MapPin, LockKeyhole, Building2, CarFront, CircleCheck, AlertCircle} from 'lucide-react'
+import Brand from '../components/Brand'
+import {RoleChoices} from '../components/Roles'
+import {useAuth} from '../context/Auth'
+import {api} from '../services/api'
+
+export default function AuthPage({register=false}){
+ const {user,signIn}=useAuth()
+ const navigate=useNavigate()
+ const [name,setName]=useState(''), [email,setEmail]=useState(''), [password,setPassword]=useState('')
+ const [roles,setRoles]=useState(['driver']),[consent,setConsent]=useState(false)
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false)
+ if(user) return <Navigate to="/dashboard" replace/>
+ async function demo(role){setBusy(true);setError("");try{signIn(await api("/auth/login",{method:"POST",body:{email:role+"@parkshare.example.com",password:"ParkShareDemo123!"}}));navigate("/dashboard")}catch(e){setError(e.message)}finally{setBusy(false)}}
+ async function submit(e){
+  e.preventDefault();setError('');setBusy(true)
+  try{
+   const data=await api(register?'/auth/register':'/auth/login',{method:'POST',body:register?{name,email,password,roles,consent}:{email,password}})
+   signIn(data);navigate('/dashboard')
+  }catch(e){setError(e.message)}finally{setBusy(false)}
+ }
+ return <main className="auth-shell">
+  <aside className="intro">
+   <div className="intro-top"><Brand/><span className="pilot"><MapPin size={13}/> Bengaluru pilot</span></div>
+   <div className="intro-content">
+    <div className="illustration" aria-hidden="true">
+      <div className="parking-header"><span className="lot-icon">P</span><div><b>Neighbourhood parking</b><small>Mallathahalli, Bengaluru</small></div></div>
+      <div className="parking-lot"><div className="space"><CarFront size={36}/></div><div className="space vacant"><CircleCheck size={22}/><small>Available</small></div><div className="space"><CarFront size={36}/></div></div>
+      <div className="parking-footer"><Building2 size={17}/> Shared spaces, better cities.</div>
+    </div>
+    <h1>More parking.<br/><span>Less searching.</span></h1>
+    <p>Connect people who have unused parking with people who need it.</p>
+    <div className="intro-benefits"><span><LockKeyhole size={17}/> Secure accounts</span><span><Building2 size={17}/> Built for local communities</span></div>
+   </div>
+   <footer>VTU mini-project · Parking sharing prototype</footer>
+  </aside>
+  <section className="auth-side">
+   <div className="mobile-brand"><Brand/></div>
+   <div className="auth-top"><span>{register?'Already registered?':'New to ParkShare?'}</span><Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'} <ArrowRight size={15}/></Link></div>
+   <div className="auth-form-wrap">
+    <h2>{register?'Create your account':'Welcome back'}</h2>
+    <p className="muted">{register?'Choose how you want to use ParkShare.':'Sign in to manage your ParkShare account.'}</p>
+    <form onSubmit={submit} className="form">
+     {register&&<label>Full name<input autoComplete="name" value={name} onChange={e=>setName(e.target.value)} minLength={2} maxLength={100} placeholder="Your full name" required/></label>}
+     <label>Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>
+     <label>Password<input type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)} minLength={register?10:1} maxLength={128} placeholder={register?'At least 10 characters':'Enter your password'} required/></label>
+     {register&&<><fieldset><legend>I want to use ParkShare as</legend><RoleChoices selected={roles} onChange={setRoles}/></fieldset>
+     <label className="checkbox"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required/><span>I consent to ParkShare storing my account details for this prototype. I can request deletion from my profile.</span></label></>}
+     {error&&<div role="alert" className="alert"><AlertCircle size={18}/>{error}</div>}
+     <button className="primary" disabled={busy||(register&&!roles.length)}>{busy?'Please wait…':register?'Create account':'Sign in'}<ArrowRight size={18}/></button>
+    </form>
+    {!register&&<div className="demo-login"><h3>Explore a demo account</h3><p className="muted">Synthetic data · no real payments</p><div>{["driver","owner","manager","guard","admin"].map(r=><button key={r} className="secondary" disabled={busy} onClick={()=>demo(r)}>{r==="manager"?"Building manager":r}</button>)}</div></div>}<div className="auth-note"><LockKeyhole size={16}/> Passwords are securely hashed. No real payments are collected.</div>
+   </div>
+  </section>
+ </main>
+}

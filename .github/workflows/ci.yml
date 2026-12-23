@@ -1,0 +1,27 @@
+name: ParkShare checks
+on: [push, pull_request]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      pg:
+        image: postgres:16
+        env:
+          POSTGRES_DB: parkshare_test
+          POSTGRES_USER: parkshare
+          POSTGRES_PASSWORD: test-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U parkshare" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r backend/requirements.txt
+      - run: cd backend && pytest -q
+      - run: cd backend && pytest -q
+        env:
+          PARKSHARE_TEST_POSTGRES_URL: postgresql+psycopg://parkshare:test-only@localhost:5432/parkshare_test
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: cd frontend && npm ci && npm run build
