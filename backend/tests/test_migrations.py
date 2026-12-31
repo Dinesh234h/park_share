@@ -31,7 +31,7 @@ def snapshot(engine):
                     sa.select(table).order_by(*table.primary_key.columns)
                 ).mappings()
             ]
-            for table in Base.metadata.sorted_tables
+            for table in Base.metadata.sorted_tables if table.name in sa.inspect(conn).get_table_names()
         }
 
 
@@ -58,7 +58,7 @@ def test_fresh_database_migration(database_url):
             config.attributes["connection"] = conn
             command.downgrade(config, "0001_initial_schema")
         assert current_revision(engine) == "0001_initial_schema"
-        assert snapshot(engine) == before
+        assert snapshot(engine) == {k:v for k,v in before.items() if k!="gateway_orders"}
         upgrade_database(engine)
         assert current_revision(engine) == head
         assert snapshot(engine) == before
@@ -98,10 +98,10 @@ def test_adopts_legacy_database_without_losing_rows(database_url, existing_pg_co
         # Migrate as the real API/local launcher will.
         initialize_database(engine, sessions)
         assert current_revision(engine) == ScriptDirectory.from_config(migration_config()).get_current_head()
-        assert snapshot(engine) == before
+        assert snapshot(engine) == before | {"gateway_orders": []}
         # Repeated upgrades do not change either existing rows or policy settings.
         initialize_database(engine, sessions)
-        assert snapshot(engine) == before
+        assert snapshot(engine) == before | {"gateway_orders": []}
         with sessions() as db:
             assert db.get(Configuration, "marketplace").value["commission_bps"] == 1700
             assert db.scalar(sa.select(sa.func.count()).select_from(Booking)) == 3
