@@ -4,7 +4,7 @@
 
 The original search selected every live space for the requested vehicle type and issued one conflict query and one owner-rating query for each nearby, eligible bay. For N eligible spaces with no conflicts, this was 2 + 2N SELECT statements (configuration and space lookup included).
 
-The revised implementation uses a latitude/longitude bounding rectangle to filter candidates before exact Haversine calculations. A SQL NOT EXISTS check excludes blocking overlaps, and one grouped rating query joins each candidate owner's average to the candidate spaces. Availability schedules, expiry, blackouts and privacy checks remain in place. Search still computes global scores before paging to preserve ranking.
+Step 3 used a latitude/longitude bounding rectangle to filter candidates before exact Haversine calculations. Step 5 expanded the rectangle by half a public grid cell and evaluates Haversine distances to the rounded public coordinates to protect private locations. The historical timing comparison below is from Step 3; the constant two-query regression remains in place. A SQL NOT EXISTS check excludes blocking overlaps, and one grouped rating query joins each candidate owner's average to the candidate spaces. Availability schedules, expiry, blackouts and privacy checks remain in place. Search still computes global scores before paging to preserve ranking.
 
 Booking reads now apply authorization in SQL, including a guard's assigned building, and join space/vehicle data before serialization. The optional pages for booking, listing, dispute and ledger reads use SQL LIMIT/OFFSET. Earnings totals aggregate the entire authorized ledger in SQL irrespective of page size.
 

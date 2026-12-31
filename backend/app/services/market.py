@@ -8,6 +8,18 @@ from app.database import utc_now
 from fastapi import HTTPException
 IST=ZoneInfo('Asia/Kolkata')
 AREAS={'Indiranagar':(12.9784,77.6408),'Koramangala':(12.9352,77.6245),'Jayanagar':(12.9250,77.5838),'Whitefield':(12.9698,77.7500),'Mallathahalli':(12.9528,77.5031)}
+# The pilot accepts destinations and owner pins inside this Bengaluru bounding box.
+PILOT_BOUNDS=(12.75,13.20,77.35,77.90)
+PUBLIC_GRID_HALF=.005000001
+def pilot_coordinates(lat,lon):
+    a,b,c,d=PILOT_BOUNDS
+    return lat is not None and lon is not None and a<=lat<=b and c<=lon<=d
+
+def public_coordinates(lat,lon):
+    # Every public spatial calculation uses this same 0.01-degree grid.
+    # Otherwise repeated radius queries could infer the private point.
+    return round(lat,2),round(lon,2)
+
 def rounded(n): return int(Decimal(n).quantize(Decimal(1),rounding=ROUND_HALF_UP))
 def pricing(rate,seconds,commission=1500):
     b=rounded(Decimal(rate)*Decimal(str(seconds))/3600)

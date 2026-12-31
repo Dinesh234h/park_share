@@ -6,11 +6,11 @@ This repository extends the earlier Phase 1 foundation rather than overwriting i
 |---|---|---|
 | A Foundation | Auth/account models and endpoints, dashboard, role seed, protected APIs, development database, Alembic migrations, foundation and migration tests | Server-side token revocation/refresh sessions, CSRF/cookie migration and deployment hardening |
 | B Supply/trust | Space model, listing form, batch bays, weekly hours, owner blackout, admin decisions and expiry, tests | Physical documents upload/private files, organisation hierarchy and invitations, complete edit/review workflow, CSV import/export, calendar |
-| C Discovery/reservation | Locality filter, pricing score, distance, privacy-safe API, schematic result selection, set-based search, optional API pagination and composite query indexes; DB bay lock, expiry, batch intervals, parallel SQLite/PostgreSQL tests, PostgreSQL exclusion migration | Live Leaflet tiles, load tests at deployment scale, quote IDs/expiry and request idempotency, full filters, frontend pagination controls |
+| C Discovery/reservation | Locality filter, pricing score, distance, public grid distances and markers, Leaflet map with optional OSM tiles, coordinate/GPS destination search, privacy-aware API, set-based search, optional API pagination and composite query indexes; DB bay lock, expiry, batch intervals, parallel SQLite/PostgreSQL tests, PostgreSQL exclusion migration | Production tile service/contact and address geocoding, load tests at deployment scale, quote IDs/expiry and request idempotency, full filters, frontend pagination controls |
 | D Payments | Local adapter, atomic capture, ledger, refunds, no real money, group payment, receipt | Razorpay test API, signed webhook, reconciliation, late external refund, production payment lifecycle |
 | E Gate/trust | OTP + generated QR image, scoped operator, actual active occupancy check, request rate limit, separate entry/exit codes, review and dispute, automatic lifecycle-managed maintenance worker, idempotent no-show/overstay events, standalone worker process | Camera scanner, secure random credential storage/rotation review, durable distributed rate limits, user-facing notifications and incident escalation, overstay additional payment, external worker monitoring |
 | F Reporting/commercial | Database-derived counts, ledger & PDFs, 50 individually addressable commercial bays, consecutive-night group quotes and holds, independent scenario tests | Date-filtered utilization / historical schedule versions, floor/site capacity charts, all date selections, detailed guard management, payout/reconciliation |
-| G UI/QA | Responsive desktop/mobile, Chromium workflow and offline preview, Vite build, 43 local tests passed, 1 PG skip | Full test checklist, TypeScript conversion, exhaustive accessibility/security/production readiness |
+| G UI/QA | Responsive desktop/mobile, Chromium workflow and offline preview, Vite build, API, browser and offline preview regression tests | Full test checklist, TypeScript conversion, exhaustive accessibility/security/production readiness |
 
 ## Architectural notes
 
@@ -48,7 +48,7 @@ Actual booking status is separate from payment/disputes. A booking stores intege
 
 ## Useful assumptions and constraints
 - A simple synthetic declaration replaces uploaded identity documents for this prototype. Approval is manual and not legal certification.
-- The search uses synthetic Bengaluru locality coordinates and a schematic map rather than actual private pins or street geometry.
+- The demo uses synthetic Bengaluru coordinates; the live application shows public grid pins over optional street geometry and supports coordinate/GPS searches. Exact coordinates are withheld until booking confirmation or authorized private listing access. The standalone preview keeps its schematic map.
 - Local JWT in session storage is inherited from Phase 1; production requires safer session handling, revocation and CSRF/security review.
 - PostgreSQL is recommended for concurrency, but the local launch defaults to SQLite for easy evaluation. Both databases use the same versioned Alembic migration chain. Existing matching legacy schemas are adopted in place; backups and verification of deployment environments are still necessary.
 - In the offline preview, all data, roles, access and payments are browser simulation, not authentication or a security boundary. Do not enter real information. Its local demo state persists per browser profile. It is not the deployed FastAPI app.

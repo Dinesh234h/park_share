@@ -76,7 +76,7 @@ Do not manually stamp legacy databases or run `downgrade base` on a database you
 
 ## Query performance and optional API pagination
 
-Parking search uses an indexed geographic bounding rectangle followed by the exact Haversine distance, weekly availability, blackout and listing-trust checks. The database excludes overlapping active, confirmed and unexpired held bookings using a correlated query and aggregates ratings once per eligible owner. The exact final ranking still uses all eligible spaces before page slicing, so paging does not change price normalization or scores. The booking endpoint applies user and guard building permissions in the SQL query and joins the associated space and vehicle in a single read.
+Parking search uses an indexed geographic bounding rectangle expanded by half a public location-grid cell, followed by Haversine distance to the rounded public point, weekly availability, blackout and listing-trust checks. The database excludes overlapping active, confirmed and unexpired held bookings using a correlated query and aggregates ratings once per eligible owner. The exact final ranking still uses all eligible spaces before page slicing, so paging does not change price normalization or scores. The booking endpoint applies user and guard building permissions in the SQL query and joins the associated space and vehicle in a single read.
 
 The following endpoints accept optional `limit` (1–100) and `offset` (default 0). The response body keeps the existing shape; when paginated, read the response headers `X-Total-Count`, `X-Limit` and `X-Offset`.
 
@@ -91,6 +91,16 @@ The following endpoints accept optional `limit` (1–100) and `offset` (default 
 For example, `GET /api/v1/bookings?limit=20&offset=0` returns the first 20 visible bookings and their total count. Omit both parameters for the existing unpaginated response used by the bundled frontend. SQL list pagination limits rows before serialization. Search pagination limits the response after global ranking; a stable result across multiple pages assumes the underlying matching data has not changed.
 
 Alembic revision 0003 adds five composite indexes for geographic candidate filtering, expiry, driver/booking ordering and rating aggregation. It does not rewrite booking data. See [database performance verification](docs/DATABASE_PERFORMANCE.md) for the measured query counts and test approach.
+
+## Interactive map and destination search
+
+- On **Find parking**, use a supported locality, choose a destination on the Leaflet map, or use your device location with browser permission. Press **Search** to apply changes; the radius circle and approximate parking pins update together. GPS requires a secure context (HTTPS or localhost). It is not required for the app.
+- Click a parking marker to select a bay from its popup. Multiple bays in the same public grid cell share one marker. Search, filtering and checkout remain usable if the street map cannot load.
+- Street tiles can be enabled with **Load street map**. The browser requests the visible area from OpenStreetMap only after that choice. Attribution is displayed and no tile prefetch or offline cache is implemented. The offline HTML preview remains self-contained and uses only its illustrative map.
+- The public API accepts either the existing `area=Indiranagar` parameter or a `lat=12.9784&lon=77.6408` pair; do not combine them. Coordinates must be inside the Bengaluru pilot rectangle (latitude 12.75–13.20, longitude 77.35–77.90). Example: `GET /api/search?lat=12.9784&lon=77.6408&start=...&end=...&radius=2` (future timezone-aware dates).
+- New owner/manager listings may include both private `lat` and `lon`; omitted coordinates retain the synthetic locality pin. Search returns a 0.01° grid point, not the private point, and omits building/bay/address fields. The radius filter, distance and score use the same public point to avoid exposing precise locations via repeated distance queries. This is an approximate straight-line search, not road distance. Exact pins are visible only in authorized private listing views and the booking driver's confirmed/active/completed booking response. Names and user-supplied content can still identify places; production moderation is needed.
+- Use synthetic locations for demos. Device coordinates enter search query parameters (and may appear in HTTP access logs); do not enable sensitive query logging in production. The confirmed demo pin link opens OSM only on a user click; there is no address geocoder, turn-by-turn navigation or real availability guarantee.
+- Local demonstration only: public street tiles are best-effort. Before a public launch, configure an appropriate supported tile service or review [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/) including an actual project contact email and the provider's usage requirements. No OSM service availability is assumed by tests.
 
 ## Build and test
 

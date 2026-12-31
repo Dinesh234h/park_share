@@ -1,7 +1,6 @@
 """Query budgets and correctness checks for indexed, paginated marketplace reads."""
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from math import degrees
 
 import pytest
 from sqlalchemy import event, select
@@ -63,14 +62,16 @@ def test_search_boundary_conflicts_and_global_pagination(client, demo):
     params = search_params()
     start = datetime.fromisoformat(params["start"])
     end = datetime.fromisoformat(params["end"])
-    lat, lon = AREAS["Indiranagar"]
+    # Use public grid centers and a radius with a rectangle corner outside the circle.
+    lat, lon = 12.98, 77.64
+    params.pop("area");params.update(lat=lat,lon=lon,radius=1.2)
     with client.app.state.session_factory() as db:
         source = db.scalar(select(Space).where(Space.name == "Cedar Courtyard"))
         old = db.scalar(select(Booking).where(Booking.status == "COMPLETED"))
         cases = [
-            ("Inside radius",lat+degrees(.999/6371),lon,None),
-            ("Outside radius",lat+degrees(1.001/6371),lon,None),
-            ("Inside rectangle outside circle",lat+degrees(.9/6371),lon+degrees(.5/6371),None),
+            ("Inside radius",lat+.01,lon,None),
+            ("Outside radius",lat+.02,lon,None),
+            ("Inside rectangle outside circle",lat+.01,lon+.01,None),
             ("Confirmed conflict",lat,lon,"CONFIRMED"),
             ("Unexpired hold",lat,lon,"HELD"),
             ("Expired hold",lat,lon,"EXPIRED_HOLD"),
