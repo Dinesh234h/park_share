@@ -39,13 +39,40 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 API docs: http://127.0.0.1:8000/docs. API prefix /api/v1 (legacy /api also works). The single-process local server uses SQLite by default. Data persists in backend/data; the JWT secret is generated there and excluded from this package.
 
-## Optional PostgreSQL development setup (not executed in delivery environment)
+## Optional PostgreSQL development setup
 
 Start Docker Desktop and run `docker compose up -d postgres`. Copy .env.example to .env, set:
 ```
 DATABASE_URL=postgresql+psycopg://parkshare:local_demo_only@127.0.0.1:5432/parkshare
 ```
-Then follow manual startup. Development schema bootstraps SQLAlchemy tables and applies backend/migrations/001_postgres_reservations.sql (requires btree_gist privilege). This is a preliminary PostgreSQL design, **not verified as production safe**. For real deployment you must implement an ordered versioned migration lifecycle, backups, restore and concurrency/regression testing. Never point a test fixture at a real database.
+Then follow manual startup. PostgreSQL migrations require permission to enable the `btree_gist` extension (ask your database administrator to install it beforehand if necessary). PostgreSQL 16 is covered by integration tests; production deployment still requires the security, backup/restore and load-testing work described in the status document.
+
+## Database migrations (SQLite and PostgreSQL)
+
+Alembic tracks schema revisions in the `alembic_version` table. The API, seed script and Windows launcher automatically upgrade the selected database before use. A new database is created from the frozen baseline revision; a matching older unversioned database is adopted in place after schema validation, preserving existing rows. An incomplete or incompatible legacy schema is rejected without modifying its data.
+
+Before updating an existing installation, stop the API/worker and make a database backup. For the default SQLite database, use the SQLite backup API from the backend directory (choose a new backup filename):
+
+```sh
+python -c "import sqlite3; s=sqlite3.connect('data/parkshare.db'); d=sqlite3.connect('data/parkshare-before-upgrade.db'); s.backup(d); d.close(); s.close()"
+```
+
+For PostgreSQL, export the existing database with `pg_dump` using your own connection settings and verify that the backup restores into a separate disposable database. Keep backup files and credentials out of Git.
+
+Once dependencies are installed, you can also run the commands explicitly from `backend/` using the same `DATABASE_URL` as the API:
+
+```sh
+python -m alembic current
+python -m alembic upgrade head
+python -m alembic current
+python -m alembic history
+python -m alembic check
+```
+
+To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly.
+
+Do not manually stamp legacy databases or run `downgrade base` on a database you want to keep. The baseline downgrade removes ParkShare tables and their data. SQL-only/offline migration generation is unsupported because adoption needs a live schema inspection. For a multi-instance deployment, run migrations and initial configuration once before rolling out new application instances.
+
 
 ## Build and test
 
@@ -57,7 +84,7 @@ cd ../backend
 pytest -q
 ```
 
-To run the real PostgreSQL tests, create a **disposable** database named e.g. parkshare_test, set PARKSHARE_TEST_POSTGRES_URL to its psycopg SQLAlchemy URL, then run pytest. The fixture drops that database's ParkShare tables before tests; it requires a database ending in _test. The supplied CI definition invokes both database suites, but CI was not run here.
+To run the real PostgreSQL tests, create a **disposable** database named e.g. parkshare_test, set PARKSHARE_TEST_POSTGRES_URL to its psycopg SQLAlchemy URL, then run pytest. The fixture drops that database's ParkShare tables and Alembic version table before tests; it requires a database ending in _test. The supplied CI definition invokes both database suites, but CI was not run here.
 
 Browser suite: run seed/start against a fresh disposable demo DB, then from repository root run `python e2e/test_browser.py` (set CHROMIUM to your Chrome/Chromium executable, PARKSHARE_URL to the running server). Browser tests mutate the disposable database. Offline preview: `python preview/test_preview.py` (same CHROMIUM environment setting). Rebuild preview after frontend changes via `python preview/build_preview.py`.
 
@@ -80,9 +107,9 @@ Maintenance worker (optional second local terminal with backend as cwd): `python
 backend/app/models/       ORM account and marketplace models
 backend/app/services/     Trust, scheduling, pricing, ranking helpers
 backend/app/routers/      API authorization and workflow operations
-backend/migrations/       Development PostgreSQL constraint SQL
+backend/migrations/       Alembic revision chain and legacy PostgreSQL SQL
 backend/scripts/          Seed, maintenance and admin bootstrap
-backend/tests/            Foundation + marketplace pytest cases
+backend/tests/            Foundation, marketplace and migration pytest cases
 frontend/src/             React user interface
 frontend/dist/            Prebuilt production-format local UI
 e2e/                     Chromium browser test

@@ -4,13 +4,8 @@ from app.schemas.configuration import MarketplaceConfig
 
 
 def initialize_database(engine, session_factory):
-    from app.database import Base
-    Base.metadata.create_all(engine)
-    if engine.dialect.name == "postgresql":
-        from pathlib import Path
-        sql=(Path(__file__).resolve().parents[2] / "migrations" / "001_postgres_reservations.sql").read_text()
-        with engine.begin() as conn:
-            conn.exec_driver_sql(sql)
+    from app.services.migrations import upgrade_database
+    upgrade_database(engine)
     with session_factory() as db:
         for role in ROLE_NAMES:
             if not db.get(Role, role):

@@ -4,9 +4,9 @@ This repository extends the earlier Phase 1 foundation rather than overwriting i
 
 | Requirement area | Implemented modules / UI / tests | Remaining before prompt-complete |
 |---|---|---|
-| A Foundation | Auth/account models and endpoints, dashboard, role seed, protected APIs, development database, foundation tests | Server-side token revocation/refresh sessions, CSRF/cookie migration, Alembic deployment migration and full CI run |
+| A Foundation | Auth/account models and endpoints, dashboard, role seed, protected APIs, development database, Alembic migrations, foundation and migration tests | Server-side token revocation/refresh sessions, CSRF/cookie migration and deployment hardening |
 | B Supply/trust | Space model, listing form, batch bays, weekly hours, owner blackout, admin decisions and expiry, tests | Physical documents upload/private files, organisation hierarchy and invitations, complete edit/review workflow, CSV import/export, calendar |
-| C Discovery/reservation | Locality filter, pricing score, distance, privacy-safe API, schematic result selection; DB bay lock, expiry, batch intervals, parallel SQLite test, PostgreSQL exclusion SQL | Live Leaflet tiles, real PostgreSQL tests, quote IDs/expiry and request idempotency, full filters |
+| C Discovery/reservation | Locality filter, pricing score, distance, privacy-safe API, schematic result selection; DB bay lock, expiry, batch intervals, parallel SQLite/PostgreSQL tests, PostgreSQL exclusion migration | Live Leaflet tiles, load tests, quote IDs/expiry and request idempotency, full filters |
 | D Payments | Local adapter, atomic capture, ledger, refunds, no real money, group payment, receipt | Razorpay test API, signed webhook, reconciliation, late external refund, production payment lifecycle |
 | E Gate/trust | OTP + generated QR image, scoped operator, actual active occupancy check, request rate limit, separate entry/exit codes, review and dispute, maintenance runner | Camera scanner, secure random credential storage/rotation review, durable distributed rate limits, automated notifications and incident escalation, overstay additional payment |
 | F Reporting/commercial | Database-derived counts, ledger & PDFs, 50 individually addressable commercial bays, consecutive-night group quotes and holds, independent scenario tests | Date-filtered utilization / historical schedule versions, floor/site capacity charts, all date selections, detailed guard management, payout/reconciliation |
@@ -44,12 +44,12 @@ erDiagram
  USERS ||--o{ AUDIT_LOG : acts
 ```
 
-Actual booking status is separate from payment/disputes. A booking stores integer paise, policy snapshot, interval, grouping key, hold expiry, actual timestamps and state. Space holds are half-open, compared under a physical bay lock; PostgreSQL GiST exclusion SQL is supplied but not executed in this environment. SQLite writer locking is development-only. A group is committed atomically in one transaction. Booking/group capture creates one immutable CAPTURE ledger record each, refund adds reversal. Reports sum ledger entries. QR carries an opaque six-digit demo OTP only; manual authenticated check-in is the functional fallback.
+Actual booking status is separate from payment/disputes. A booking stores integer paise, policy snapshot, interval, grouping key, hold expiry, actual timestamps and state. Space holds are half-open, compared under a physical bay lock; The PostgreSQL GiST exclusion constraint is versioned in Alembic and exercised in integration tests. SQLite writer locking is development-only. A group is committed atomically in one transaction. Booking/group capture creates one immutable CAPTURE ledger record each, refund adds reversal. Reports sum ledger entries. QR carries an opaque six-digit demo OTP only; manual authenticated check-in is the functional fallback.
 
 ## Useful assumptions and constraints
 - A simple synthetic declaration replaces uploaded identity documents for this prototype. Approval is manual and not legal certification.
 - The search uses synthetic Bengaluru locality coordinates and a schematic map rather than actual private pins or street geometry.
 - Local JWT in session storage is inherited from Phase 1; production requires safer session handling, revocation and CSRF/security review.
-- PostgreSQL is recommended for concurrency, but the local launch defaults to SQLite for easy evaluation. The PostgreSQL schema uses fresh-development initialization rather than a complete Alembic migration chain.
+- PostgreSQL is recommended for concurrency, but the local launch defaults to SQLite for easy evaluation. Both databases use the same versioned Alembic migration chain. Existing matching legacy schemas are adopted in place; backups and verification of deployment environments are still necessary.
 - In the offline preview, all data, roles, access and payments are browser simulation, not authentication or a security boundary. Do not enter real information. Its local demo state persists per browser profile. It is not the deployed FastAPI app.
 - The demo adapter is denied for PARKSHARE_ENV=production; seed command also fails closed in production. The app nevertheless needs extensive hardening before deployment.
