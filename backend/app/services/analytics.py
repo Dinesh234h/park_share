@@ -1,6 +1,7 @@
 """Aggregate operator metrics in Indian calendar days, keeping money in paise."""
 from datetime import timedelta, timezone
 from sqlalchemy import select, func
+from app.services.forecast import forecast
 from app.models import Booking, Space, Ledger
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -20,13 +21,19 @@ def summarize(db, owner_id, days, now):
     live = scoped(select(func.count(Space.id)).where(Space.status == 'LIVE'))
     capacity = db.scalar(live)
     occupied = db.scalar(live.where(active))
+    history = {}
     starts = select(Booking.start, Booking.status).join(Space).where(
-        Booking.start >= start, Booking.start <= now)
+        Booking.start >= min(start, today - timedelta(days=56)), Booking.start <= now)
     statuses = {}
     for stamp, status in db.execute(scoped(starts)):
         local = stamp.astimezone(IST)
+        qualified = status in ('CONFIRMED', 'ACTIVE', 'COMPLETED')
+        if qualified and local < today:
+            history[local.date()] = history.get(local.date(), 0) + 1
+        if local < start:
+            continue
         statuses[status] = statuses.get(status, 0) + 1
-        if status in ('CONFIRMED', 'ACTIVE', 'COMPLETED'):
+        if qualified:
             daily[local.date()]['bookings'] += 1
             hours[local.hour] += 1
 
@@ -36,5 +43,5 @@ def summarize(db, owner_id, days, now):
         row = daily[stamp.astimezone(IST).date()]
         row['gross'] += gross
         row['payout'] += payout
-    return dict(as_of=now, live=capacity, occupied=occupied, hourly=hours, statuses=statuses,
+    return dict(forecast=forecast(history, today.date()), as_of=now, live=capacity, occupied=occupied, hourly=hours, statuses=statuses,
                 daily=[dict(date=d, **values) for d, values in daily.items()])
