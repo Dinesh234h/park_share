@@ -77,7 +77,7 @@ def update_record(db, record, status, reason="", actor=None):
 @router.get("/payments/config")
 def payment_config(request: Request):
     settings = request.app.state.settings
-    mode = "disabled" if os.getenv("PARKSHARE_ENV") == "production" else settings.payment_mode
+    mode = "disabled" if settings.is_production else settings.payment_mode
     return {"mode": mode}
 
 

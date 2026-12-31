@@ -39,6 +39,10 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 API docs: http://127.0.0.1:8000/docs. API prefix /api/v1 (legacy /api also works). The single-process local server uses SQLite by default. Data persists in backend/data; the JWT secret is generated there and excluded from this package.
 
+## Authentication and session security
+
+The live app uses 15-minute access JWTs held in memory, rotating HttpOnly refresh cookies, database-backed revocation and server-side role checks. Profile and roles shows active sessions and lets users sign out everywhere. Existing users must sign in again after the update; account and booking data are preserved. Demo accounts remain available only in enabled development mode. See [authentication configuration, testing and interview notes](docs/AUTH_SECURITY.md).
+
 ## Optional PostgreSQL development setup
 
 Start Docker Desktop and run `docker compose up -d postgres`. Copy .env.example to .env, set:
@@ -69,7 +73,7 @@ python -m alembic history
 python -m alembic check
 ```
 
-To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes. Revision 0005 adds the gateway order/reconciliation table; downgrade refuses to discard stored gateway orders.
+To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes. Revision 0005 adds the gateway order/reconciliation table; downgrade refuses to discard stored gateway orders. Revision 0006 adds revocable authentication sessions and hashed refresh history.
 
 Do not manually stamp legacy databases or run `downgrade base` on a database you want to keep. The baseline downgrade removes ParkShare tables and their data. SQL-only/offline migration generation is unsupported because adoption needs a live schema inspection. For a multi-instance deployment, run migrations and initial configuration once before rolling out new application instances.
 
@@ -128,7 +132,7 @@ pytest -q
 
 To run the real PostgreSQL tests, create a **disposable** database named e.g. parkshare_test, set PARKSHARE_TEST_POSTGRES_URL to its psycopg SQLAlchemy URL, then run pytest. The fixture drops that database's ParkShare tables and Alembic version table before tests; it requires a database ending in _test. The supplied CI definition invokes both database suites, but CI was not run here.
 
-Browser suite: run seed/start against a fresh disposable demo DB, then from repository root run `python e2e/test_browser.py` (set CHROMIUM to your Chrome/Chromium executable, PARKSHARE_URL to the running server). Browser tests mutate the disposable database. Offline preview: `python preview/test_preview.py` (same CHROMIUM environment setting). Rebuild preview after frontend changes via `python preview/build_preview.py`.
+Authentication browser checks: run against a fresh local demo server with `python e2e/test_auth_browser.py`. Browser suite: run seed/start against a fresh disposable demo DB, then from repository root run `python e2e/test_browser.py` (set CHROMIUM to your Chrome/Chromium executable, PARKSHARE_URL to the running server). Browser tests mutate the disposable database. Offline preview: `python preview/test_preview.py` (same CHROMIUM environment setting). Rebuild preview after frontend changes via `python preview/build_preview.py`.
 
 ## Automated background maintenance
 

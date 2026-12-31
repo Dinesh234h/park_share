@@ -216,6 +216,11 @@ def test_other_drivers_cannot_use_order(client,demo,held,gateway):
 
 def test_gateway_downgrade_protects_records(client,demo,held,gateway):
     order(client,demo,held)
+    from sqlalchemy import delete
+    from app.models import AuthSession
+    with client.app.state.session_factory() as db:
+        db.execute(delete(AuthSession))
+        db.commit()
     engine=client.app.state.session_factory.kw["bind"]
     with engine.connect() as conn:
         config=migration_config()

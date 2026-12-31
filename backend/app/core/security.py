@@ -1,5 +1,6 @@
 import secrets
 from datetime import timedelta
+from uuid import UUID
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
 import jwt
@@ -23,21 +24,27 @@ def verify_password(password, digest):
         return False
 
 
-def create_token(user_id, settings):
+AUDIENCE = "parkshare-api"
+
+
+def create_token(user_id, session_id, settings, deadline):
     now = utc_now()
-    return jwt.encode({
-        "sub": str(user_id), "iss": ISSUER,
-        "iat": now, "exp": now + timedelta(minutes=settings.jwt_minutes),
+    expiry = min(now + timedelta(minutes=settings.jwt_minutes), deadline)
+    token = jwt.encode({
+        "sub": str(user_id), "iss": ISSUER, "aud": AUDIENCE, "typ": "access",
+        "sid": session_id, "iat": now, "exp": expiry,
         "jti": secrets.token_urlsafe(16),
     }, settings.jwt_secret, algorithm="HS256")
+    return token, max(0, int((expiry-now).total_seconds()))
 
 
 def decode_token(token, settings):
     data = jwt.decode(
-        token, settings.jwt_secret, algorithms=["HS256"], issuer=ISSUER,
-        options={"require": ["sub", "iat", "exp", "iss", "jti"]},
+        token, settings.jwt_secret, algorithms=["HS256"], issuer=ISSUER, audience=AUDIENCE,
+        options={"require": ["sub", "iat", "exp", "iss", "aud", "jti", "sid", "typ"]},
     )
     user_id = int(data["sub"])
-    if user_id <= 0:
-        raise ValueError("Invalid subject")
-    return user_id
+    sid = str(UUID(data["sid"]))
+    if user_id <= 0 or sid != data["sid"] or data["typ"] != "access":
+        raise ValueError("Invalid access claims")
+    return user_id, sid

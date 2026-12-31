@@ -11,7 +11,7 @@ API = "https://api.razorpay.com/v1"
 
 
 def require_test(settings):
-    if settings.payment_mode != "razorpay_test" or os.getenv("PARKSHARE_ENV") == "production":
+    if settings.payment_mode != "razorpay_test" or settings.is_production:
         raise HTTPException(503, "Razorpay test mode is not configured.")
 
 
