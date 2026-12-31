@@ -61,6 +61,31 @@ def test_search_privacy_ranking(client,demo,reservation):
     w=reservation['windows'][0];rows=client.get('/api/search',params={'area':'Indiranagar',**w,'vehicle':'Car'}).json()
     assert all(x['verified'] and x['status']=='LIVE' and 'address' not in x and 'evidence' not in x for x in rows)
     assert rows==sorted(rows,key=lambda x:(-x['score'],x['distance'],x['rate'],x['id']))
+def test_search_rating_average_and_unrated_fallback(client,demo):
+    start=(utc_now()+timedelta(days=2)).astimezone(IST).replace(hour=10,minute=0,second=0,microsecond=0)
+    params={'area':'Indiranagar','start':start.isoformat(),'end':(start+timedelta(hours=1)).isoformat(),'vehicle':'Car'}
+    with client.app.state.session_factory() as db:
+        completed=list(db.scalars(select(Booking).where(Booking.status=='COMPLETED').order_by(Booking.start)))
+        assert len(completed)==2
+        completed[0].rating=5
+        completed[1].rating=2
+        db.commit()
+    response=client.get('/api/search',params=params)
+    assert response.status_code==200,response.text
+    rows=response.json()
+    assert rows
+    assert all(row['rating']==3.5 and not row['new_owner'] for row in rows)
+    assert all(row['components'][2]==pytest.approx(0.14) for row in rows)
+    with client.app.state.session_factory() as db:
+        for booking in db.scalars(select(Booking).where(Booking.rating!=None)):
+            booking.rating=None
+        db.commit()
+    response=client.get('/api/search',params=params)
+    assert response.status_code==200,response.text
+    rows=response.json()
+    assert rows
+    assert all(row['rating']==3.0 and row['new_owner'] for row in rows)
+    assert all(row['components'][2]==pytest.approx(0.12) for row in rows)
 def test_hold_capture_idempotent_refund(client,demo,reservation):
     h=demo['driver'];q=post(client,'/quotes',h,reservation).json()
     r=post(client,'/bookings',h,reservation);assert r.status_code==201,r.text
