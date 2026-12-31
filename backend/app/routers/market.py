@@ -12,10 +12,8 @@ from app.models.market import uid
 from app.services.accounts import audit
 from app.services.configuration import read_marketplace_config
 from app.services.market import *
-import hashlib,hmac,io,base64,os
-from reportlab.graphics.barcode.qr import QrCodeWidget
-from reportlab.graphics.shapes import Drawing
-from reportlab.graphics import renderSVG
+import hashlib,hmac,io,os
+from app.services.access_codes import qr_image,qr_token,QR_PATTERN
 from reportlab.pdfgen import canvas
 
 router=APIRouter(tags=['Marketplace'])
@@ -58,10 +56,9 @@ def booking_view(db,b,u,secret,space=None,vehicle=None,gateway=None):
     if b.driver_id==u.id and b.status in ('CONFIRMED','ACTIVE','COMPLETED'):
         d.update(address=s.address,access=s.access,lat=s.lat,lon=s.lon)
         if b.status in ('CONFIRMED','ACTIVE'):
-            d['otp']=otp(b,secret,'entry' if b.status=='CONFIRMED' else 'exit')
-            qr=QrCodeWidget(d['otp']);x0,y0,x1,y1=qr.getBounds()
-            drawing=Drawing(110,110,transform=[110/(x1-x0),0,0,110/(y1-y0),0,0]);drawing.add(qr)
-            d['qr']='data:image/svg+xml;base64,'+base64.b64encode(renderSVG.drawToString(drawing).encode()).decode()
+            purpose='entry' if b.status=='CONFIRMED' else 'exit'
+            d['otp']=otp(b,secret,purpose)
+            d['qr']=qr_image(b,secret,purpose)
     if gateway is not None and (b.driver_id==u.id or 'admin' in roles(u)):
         d.update(payment_provider='RAZORPAY_TEST',gateway_status=gateway.status,gateway_reason=gateway.reason)
     if 'guard' in roles(u): 
@@ -256,6 +253,7 @@ def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
     db.commit();return [booking_view(db,x,u,request.app.state.settings.jwt_secret) for x in group]
 @router.get('/bookings')
 def bookings(db:DB,u:CurrentUser,request:Request,response:Response,limit:PageLimit=None,offset:PageOffset=0):
+    response.headers['Cache-Control']='no-store'
     validate_page(limit,offset)
     cleanup(db);db.commit()
     query=(select(Booking,Space,Vehicle,GatewayOrder).join(Space,Space.id==Booking.space_id)
@@ -281,17 +279,28 @@ def cancel(id:str,db:DB,u:CurrentUser,request:Request):
     else:b.payment='RELEASED'
     b.status='CANCELLED';audit(db,u.id,'booking.cancelled',b.id);db.commit();return booking_view(db,b,u,request.app.state.settings.jwt_secret)
 class Access(Strict):
-    otp:str=Field(pattern=r'^\d{6}$')
-    vehicle:str
+    otp:str|None=Field(default=None,pattern=r'^[0-9]{6}$')
+    qr_token:str|None=Field(default=None,pattern=QR_PATTERN,max_length=86)
+    vehicle:str=Field(min_length=1,max_length=80)
     purpose:Literal['entry','exit']
+    @model_validator(mode='after')
+    def one_credential(self):
+        if (self.otp is None)==(self.qr_token is None):
+            raise ValueError('Provide exactly one access credential: OTP or QR.')
+        return self
 @router.post('/bookings/{id}/access')
 def access(id:str,body:Access,db:DB,u:CurrentUser,request:Request):
     require(u,'guard','owner','manager')
     b=get_booking(db,u,id);s=lock_space(db,b.space_id)
     if not scoped(db,u,s):fail(403,'Outside your assigned building.')
     db.refresh(b);now=utc_now()
-    request.app.state.access_limiter.check([(f'{u.id}:{id}',5)])
-    if not hmac.compare_digest(body.otp,otp(b,request.app.state.settings.jwt_secret,body.purpose)) or body.vehicle!=db.get(Vehicle,b.vehicle_id).label:fail(403,'Invalid access credential or vehicle.')
+    request.app.state.access_limiter.check([(f'{u.id}:{id}',b.policy.get('otp_max_attempts',5))])
+    secret=request.app.state.settings.jwt_secret
+    if body.qr_token is not None:
+        valid=hmac.compare_digest(body.qr_token,qr_token(b,secret,body.purpose))
+    else:
+        valid=hmac.compare_digest(body.otp,otp(b,secret,body.purpose))
+    if not valid or body.vehicle!=db.get(Vehicle,b.vehicle_id).label:fail(403,'Invalid access credential or vehicle.')
     if body.purpose=='entry':
         if b.status!='CONFIRMED' or not live(s) or now<b.start or now>b.start+timedelta(minutes=b.policy['no_show_minutes']):fail(409,'Entry is outside allowed booking state or time.')
         if db.scalar(select(Booking.id).where(Booking.space_id==s.id,Booking.status=='ACTIVE')):fail(409,'Bay is physically occupied.')
@@ -301,7 +310,10 @@ def access(id:str,body:Access,db:DB,u:CurrentUser,request:Request):
         b.status='COMPLETED';b.exit=now
         extra=max(0,(now-b.end).total_seconds()-b.policy['overstay_grace_minutes']*60)
         b.overstay=rounded(Decimal(b.rate)*Decimal(str(extra))/3600*b.policy['overstay_multiplier_bps']/10000)
-    b.credential_version=uid();audit(db,u.id,'access.'+body.purpose,b.id);db.commit();return booking_view(db,b,u,request.app.state.settings.jwt_secret)
+    b.credential_version=uid()
+    audit(db,u.id,'access.'+body.purpose,b.id)
+    if body.qr_token is not None:audit(db,u.id,'access.qr.'+body.purpose,b.id)
+    db.commit();return booking_view(db,b,u,request.app.state.settings.jwt_secret)
 class Review(Strict):
     rating:int=Field(ge=1,le=5)
     review:str=Field(max_length=500)

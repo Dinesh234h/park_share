@@ -30,3 +30,25 @@ select,textarea{font:inherit;width:100%;padding:11px 12px;background:white;color
 .map-popup button{padding:8px;border:1px solid #b6cdc0;border-radius:6px;background:white;text-align:left;color:#135b43;font-size:13px;cursor:pointer}
 .map-popup button:hover,.map-popup button:focus-visible{background:#e0f2e8}
 @media(max-width:620px){.parking-map{height:300px}.destination-tools .secondary{font-size:12px}}
+
+/* Gate QR scanner: local camera/image processing and explicit operator confirmation */
+.access-pass{flex-wrap:wrap}
+.access-pass .driver-qr{width:174px;height:174px;max-width:100%;object-fit:contain;background:white;border-radius:8px;border:1px solid #c9dfd3;flex:none}
+.access-pass>div{flex:1;min-width:145px}
+.qr-pass-help{margin:6px 0;color:#346353}
+.gate-access{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.gate-access .gate-form{border:0;padding:0}
+.gate-toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.gate-toolbar>span,.qr-scanner h3,.qr-file{display:flex;align-items:center;gap:8px}
+.gate-toolbar>span{font-size:13px;font-weight:700;color:#365a4e}
+.qr-scanner{background:#f2f7f5;border:1px solid #cfe0d8;border-radius:12px;padding:14px;display:grid;gap:12px;max-width:520px}
+.qr-scanner .section-title{margin:0}
+.qr-scanner h3{font-size:15px}
+.qr-scanner .qr-view{position:relative;aspect-ratio:4/3;background:#172d27;border-radius:10px;overflow:hidden}
+.qr-view[hidden]{display:none}
+.qr-view video{width:100%;height:100%;object-fit:contain}
+.qr-reticle{position:absolute;inset:18% 22%;border:2px dashed #d8fceb;border-radius:12px;pointer-events:none}
+.qr-file{flex-wrap:wrap;font-weight:600;font-size:13px}
+.qr-file input{width:100%;font-size:12px;background:white}
+.qr-read{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#e7f6eb;border:1px solid #b7d9c3;border-radius:9px;padding:10px;color:#17613f;font-size:13px}
+@media(max-width:620px){.access-pass .driver-qr{width:150px;height:150px}.access-pass>div{flex-basis:100%}.qr-scanner{padding:10px}.gate-access .gate-form label{min-width:100%}}
