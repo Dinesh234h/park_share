@@ -16,6 +16,25 @@ function Bars({rows,format=String}){
   </div>)
 }
 
+function Forecast({report}){
+  const [show,setShow]=useState(false)
+  return <section className="panel">
+    <h2>Booking demand · next 7 days</h2>
+    <p className="muted">Based on the last 56 complete days in IST, independent of the report period.</p>
+    {report.synthetic&&<>
+      <p>Insufficient history for a live forecast. Your spaces recorded {report.starts} qualifying starts across {report.active_days} days. At least 28 active days and activity in the first and last weeks are required.</p>
+      <button className="secondary" aria-expanded={show} onClick={()=>setShow(!show)}>{show?'Hide synthetic example':'Show synthetic example'}</button>
+    </>}
+    {(!report.synthetic||show)&&<div style={{marginTop:16}}>
+      <b>{report.synthetic?'Synthetic example · generated data only':'Estimated starts · your booking history'}</b>
+      <Bars rows={report.values.map(v=>[v.date,v.expected])} format={n=>n.toFixed(2)}/>
+      <p>Selected method · {report.method}</p>
+      <p className="muted">Mean absolute error on the last 14 days, in starts per day · weekday model {report.model_mae} · historical mean {report.baseline_mae}</p>
+      <small>Estimates reflect past booking patterns. Events, availability changes and future reservations are excluded.</small>
+    </div>}
+  </section>
+}
+
 export default function Analytics(){
   const {request,user,offline}=useAuth()
   const [days,setDays]=useState(7),[data,setData]=useState(null),[error,setError]=useState('')
@@ -59,6 +78,7 @@ export default function Analytics(){
           {Object.keys(data.statuses).length?<Bars rows={Object.entries(data.statuses)}/>:<p>No bookings in this period.</p>}
         </section>
       </div>
+      <Forecast report={data.forecast}/>
       <small>Updated {new Date(data.as_of).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST · Today is a partial day.</small>
     </>}
   </div>
