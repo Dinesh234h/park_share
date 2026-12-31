@@ -108,6 +108,14 @@ ParkShare defaults to `local_demo`, so a fresh download still runs with no exter
 
 Run the isolated mocked checkout browser test from repository root with `python e2e/test_gateway_browser.py` (set CHROMIUM as for the other browser tests). It uses fake credentials and intercepts the external script. All automated payment tests use a fake provider; an actual Razorpay Test Mode transaction must be verified using your own sandbox credentials before claiming an end-to-end live-provider integration.
 
+## Gate access with signed QR passes
+
+The driver's current confirmed/active booking shows a signed entry/exit QR alongside the existing numeric OTP. The guard, assigned manager, or owner selects the matching booking in the roster, chooses **Scan QR**, starts the camera or selects a QR image, types the actual vehicle label and presses **Check in** or **Check out**. Decoding is local with bundled jsQR; camera and file contents are never uploaded. A scan alone never changes a booking. Camera permission and a secure origin (HTTPS or localhost) are required; manual OTP entry works if the camera is unavailable.
+
+The server signs a versioned payload bound to booking ID, current credential version, and direction. Under the existing bay lock the server verifies assignment, exact vehicle, signature/OTP, state, timing and occupancy; it rotates the version and records audit events after a successful transition. A repeated or wrong-direction QR is rejected. No database migration or external QR service is required. Old QR screenshots containing a six-digit OTP are not the new signed format; refresh the booking pass or enter the OTP manually. The self-contained offline HTML intentionally retains only manual simulated entry.
+
+See [Gate QR workflow and interview notes](docs/QR_GATE_ACCESS.md). Run the dedicated browser test against a freshly seeded disposable demo server with `python e2e/test_qr_browser.py`; it reads real server-generated QR images and uses a generated test video as the Chromium camera input. No physical webcam is requested in automated tests.
+
 ## Build and test
 
 ```sh
@@ -153,7 +161,7 @@ Stop that process with Ctrl+C (or SIGTERM on Linux). A one-cycle maintenance inv
 2. Driver: attempt a second reservation for the same bay and times (search should now exclude it). A conflicting direct request returns HTTP 409. Cancel a booking and observe sandbox refund.
 3. Owner: add a space with a fictional address, synthetic permission declaration and schedule. It is submitted, not bookable.
 4. Admin: review the new listing and approve, request verification, or reject. Switch back to driver, search its eligible window.
-5. Guard: use the seeded confirmed booking on the initial fresh demo, which starts two minutes before seeding. Obtain the entry OTP from Driver → Bookings, switch to Guard → Gate roster, enter OTP and vehicle label; switch back for the exit OTP. The entry window is real, so use the example promptly (15 minutes). A future booking rejects early entry.
+5. Guard: use the seeded confirmed booking on the initial fresh demo, which starts two minutes before seeding. Obtain the entry QR or OTP from Driver → Bookings, switch to Guard → Gate roster, scan the signed QR or enter OTP and the actual vehicle label, then check in; switch back for the fresh exit credential. The entry window is real, so use the example promptly (15 minutes). A future booking rejects early entry.
 6. Owner: earnings report and ledger PDF; dispute/review after completed booking. Admin can resolve a dispute and inspect audit trail.
 7. Manager: 50 synthetic commercial bays in Tech Square. Search Whitefield from 20:00 to 07:00 next day, reserve and quote multiple consecutive nights. Manager can add individual bays or a batch.
 8. Show test results from docs/TEST_REPORT.md and describe limitations.
@@ -174,4 +182,4 @@ preview/                 Standalone offline interactive preview + its test
 docs/                    Test report, architecture and limitations
 ```
 
-See docs/IMPLEMENTATION_STATUS.md for what remains. In particular, the pilot uses a local payment adapter or optional Razorpay test checkout, synthetic declarations, approximate interactive map pins, and manual code entry. There is no production deployment authorization. Do not use real private documents, payments, or property data in this prototype.
+See docs/IMPLEMENTATION_STATUS.md for what remains. In particular, the pilot uses a local payment adapter or optional Razorpay test checkout, synthetic declarations, approximate interactive map pins, and QR/OTP gate verification. There is no production deployment authorization. Do not use real private documents, payments, or property data in this prototype.
