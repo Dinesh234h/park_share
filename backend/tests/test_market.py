@@ -180,3 +180,21 @@ def test_pg_exclusion_constraint(client,demo,reservation):
         db.add(Booking(**data))
         with pytest.raises(IntegrityError):db.commit()
         db.rollback()
+
+
+def test_operator_analytics(client, demo):
+    path = '/api/reports/analytics'
+    for role in ('guard', 'driver'):
+        assert client.get(path, headers=demo[role]).status_code == 403
+    assert client.get(path+'?days=91', headers=demo['admin']).status_code == 422
+    reports = [client.get(path, headers=demo[r]).json() for r in ('owner','manager','admin')]
+    owner, manager, admin = reports
+    assert len(admin['daily']) == 7 and len(admin['hourly']) == 24
+    assert owner['live'] + manager['live'] == admin['live']
+    assert admin['occupied'] == 0
+    assert sum(admin['hourly']) == 3
+    assert sorted(sum(r['hourly']) for r in (owner, manager)) == [0,3]
+    for role, report in zip(('owner','manager','admin'), reports):
+        earnings = client.get('/api/reports/earnings', headers=demo[role]).json()
+        assert sum(d['gross'] for d in report['daily']) == earnings['gross']
+        assert sum(d['payout'] for d in report['daily']) == earnings['payout']
