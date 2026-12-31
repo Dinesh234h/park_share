@@ -1,7 +1,7 @@
 from datetime import datetime,timedelta,time,timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal,ROUND_HALF_UP
-from math import radians,sin,cos,asin,sqrt
+from math import radians,degrees,sin,cos,asin,sqrt
 from sqlalchemy import select, update,text
 from app.models.market import Booking,Space
 from app.database import utc_now
@@ -17,6 +17,14 @@ def overlap(a,b,c,d): return a<d and c<b
 def distance(lat,lon,lat2,lon2):
     a=sin(radians(lat2-lat)/2)**2+cos(radians(lat))*cos(radians(lat2))*sin(radians(lon2-lon)/2)**2
     return 12742*asin(sqrt(max(0,min(1,a))))
+def search_bounds(lat,lon,radius):
+    # Conservative bounding rectangle for Bengaluru's local search radii.
+    # Exact great-circle distance is still evaluated for each candidate.
+    angular=radius/6371
+    lat_delta=degrees(angular)+1e-9
+    lon_delta=degrees(asin(sin(angular)/cos(radians(lat))))+1e-9
+    return lat-lat_delta,lat+lat_delta,lon-lon_delta,lon+lon_delta
+
 def trust(identity,permission,expiry,access,conflict=False,now=None):
     now=now or utc_now()
     if identity=='fraud' or permission=='refused': return 'REJECTED'
@@ -49,5 +57,10 @@ def cleanup(db,now=None,space_id=None):
     q=update(Booking).where(Booking.status=='HELD',Booking.expires<=now)
     if space_id is not None:q=q.where(Booking.space_id==space_id)
     db.execute(q.values(status='EXPIRED',payment='EXPIRED'))
+def blocking_booking_conditions(space_id,start,end,now):
+    return (Booking.space_id==space_id, Booking.start<end, Booking.end>start,
+            (Booking.status.in_(['CONFIRMED','ACTIVE']) |
+             ((Booking.status=='HELD') & (Booking.expires>now))))
+
 def conflict(db,id,start,end):
-    return db.scalar(select(Booking.id).where(Booking.space_id==id,Booking.start<end,Booking.end>start,((Booking.status.in_(['CONFIRMED','ACTIVE']))|((Booking.status=='HELD')&(Booking.expires>utc_now())))).limit(1))
+    return db.scalar(select(Booking.id).where(*blocking_booking_conditions(id,start,end,utc_now())).limit(1))

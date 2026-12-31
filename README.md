@@ -74,6 +74,24 @@ To develop the next schema change, modify the ORM models and run `python -m alem
 Do not manually stamp legacy databases or run `downgrade base` on a database you want to keep. The baseline downgrade removes ParkShare tables and their data. SQL-only/offline migration generation is unsupported because adoption needs a live schema inspection. For a multi-instance deployment, run migrations and initial configuration once before rolling out new application instances.
 
 
+## Query performance and optional API pagination
+
+Parking search uses an indexed geographic bounding rectangle followed by the exact Haversine distance, weekly availability, blackout and listing-trust checks. The database excludes overlapping active, confirmed and unexpired held bookings using a correlated query and aggregates ratings once per eligible owner. The exact final ranking still uses all eligible spaces before page slicing, so paging does not change price normalization or scores. The booking endpoint applies user and guard building permissions in the SQL query and joins the associated space and vehicle in a single read.
+
+The following endpoints accept optional `limit` (1–100) and `offset` (default 0). The response body keeps the existing shape; when paginated, read the response headers `X-Total-Count`, `X-Limit` and `X-Offset`.
+
+| Endpoint (also available via `/api/v1`) | Page contents |
+|---|---|
+| `GET /api/search` | Globally ranked, matching spaces |
+| `GET /api/spaces` | Eligible spaces for the requesting owner, manager or admin |
+| `GET /api/bookings` | Authorized bookings |
+| `GET /api/disputes` | Authorized disputes |
+| `GET /api/reports/earnings` | Ledger entries (aggregated totals remain for all authorized entries) |
+
+For example, `GET /api/v1/bookings?limit=20&offset=0` returns the first 20 visible bookings and their total count. Omit both parameters for the existing unpaginated response used by the bundled frontend. SQL list pagination limits rows before serialization. Search pagination limits the response after global ranking; a stable result across multiple pages assumes the underlying matching data has not changed.
+
+Alembic revision 0003 adds five composite indexes for geographic candidate filtering, expiry, driver/booking ordering and rating aggregation. It does not rewrite booking data. See [database performance verification](docs/DATABASE_PERFORMANCE.md) for the measured query counts and test approach.
+
 ## Build and test
 
 ```sh

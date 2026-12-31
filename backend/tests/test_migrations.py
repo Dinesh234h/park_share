@@ -1,5 +1,6 @@
 """Exercise versioned, legacy and incompatible schemas on both configured engines."""
 from pathlib import Path
+from importlib import import_module
 
 import pytest
 import sqlalchemy as sa
@@ -51,7 +52,7 @@ def test_fresh_database_migration(database_url):
             config = migration_config()
             config.attributes["connection"] = conn
             command.check(config)
-        # Revision 0002 can be reversed and reapplied without touching bookings.
+        # Revisions after the baseline can be reversed and reapplied without touching bookings.
         with engine.connect() as conn:
             config = migration_config()
             config.attributes["connection"] = conn
@@ -81,7 +82,7 @@ def test_adopts_legacy_database_without_losing_rows(database_url, existing_pg_co
         if existing_pg_constraints and engine.dialect.name != "postgresql":
             pytest.skip("Legacy PostgreSQL constraints apply only to PostgreSQL")
         # Simulate the exact unversioned schema created by releases before Alembic.
-        Base.metadata.create_all(engine)
+        import_module("migrations.versions.0001_initial_schema").baseline_metadata().create_all(engine)
         if existing_pg_constraints:
             legacy_sql = Path(__file__).resolve().parents[1] / "migrations" / "001_postgres_reservations.sql"
             with engine.begin() as conn:
@@ -127,7 +128,7 @@ def test_rejects_partial_legacy_schema_without_changes(database_url):
 def test_rejects_drifted_legacy_schema_without_changes(database_url):
     engine, sessions = make_database(database_url)
     try:
-        Base.metadata.create_all(engine)
+        import_module("migrations.versions.0001_initial_schema").baseline_metadata().create_all(engine)
         with sessions() as db:
             for role in ROLE_NAMES:
                 db.add(Role(name=role))
