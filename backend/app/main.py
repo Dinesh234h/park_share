@@ -1,9 +1,12 @@
 from contextlib import asynccontextmanager
+import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.core.settings import Settings
+from app.core.dependencies import AdminUser
+from app.services.maintenance import MaintenanceWorker
 from app.core.rate_limit import LoginLimiter
 from app.database import make_database, DB
 from app.routers import admin, auth, users, market
@@ -19,12 +22,25 @@ def create_app(settings=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        initialize_database(engine, session_factory)
-        yield
-        engine.dispose()
+        worker = None
+        try:
+            initialize_database(engine, session_factory)
+            if settings.worker_enabled:
+                worker = MaintenanceWorker(
+                    session_factory, settings.worker_interval_seconds, settings.worker_batch_size
+                )
+                app.state.maintenance_worker = worker
+                worker.start()
+            yield
+        finally:
+            if worker is not None:
+                # Stop and join before closing the pool; do not block the event loop.
+                await asyncio.to_thread(worker.stop)
+            engine.dispose()
 
     app = FastAPI(title="ParkShare API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+    app.state.maintenance_worker = None
     app.state.session_factory = session_factory
     app.state.login_limiter = LoginLimiter(settings.login_attempts, settings.login_window_seconds)
     app.state.registration_limiter = LoginLimiter(10, 3600)
@@ -34,7 +50,15 @@ def create_app(settings=None):
     @app.get("/api/health", tags=["System"])
     def health(db: DB):
         db.execute(text("SELECT 1"))
-        return {"status": "ok", "database": "connected", "version": app.version}
+        worker = app.state.maintenance_worker
+        return {"status": "ok", "database": "connected", "version": app.version,
+                "maintenance": worker.snapshot()["status"] if worker is not None else "disabled"}
+
+    @app.get("/api/admin/maintenance", tags=["System"])
+    @app.get("/api/v1/admin/maintenance", tags=["System"])
+    def maintenance_status(admin_user: AdminUser):
+        worker = app.state.maintenance_worker
+        return worker.snapshot() if worker is not None else {"status": "disabled"}
 
     for router in (auth.router, users.router, admin.router, market.router):
         app.include_router(router, prefix="/api")

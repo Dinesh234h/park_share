@@ -33,12 +33,19 @@ class Settings:
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
     login_attempts: int = 5
     login_window_seconds: int = 300
+    worker_enabled: bool = True
+    worker_interval_seconds: int = 30
+    worker_batch_size: int = 100
 
     def __post_init__(self):
         if len(self.jwt_secret) < 32:
             raise ValueError("JWT_SECRET must be at least 32 characters.")
         if min(self.jwt_minutes, self.login_attempts, self.login_window_seconds) <= 0:
             raise ValueError("Authentication limits must be positive.")
+        if not 1 <= self.worker_interval_seconds <= 3600:
+            raise ValueError("Maintenance interval must be between 1 and 3600 seconds.")
+        if not 1 <= self.worker_batch_size <= 500:
+            raise ValueError("Maintenance batch size must be between 1 and 500.")
 
     @classmethod
     def load(cls):
@@ -48,6 +55,9 @@ class Settings:
         # Accept the common PostgreSQL connection string and select psycopg 3.
         if url.startswith("postgresql://"):
             url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+        enabled = (values.get("PARKSHARE_WORKER_ENABLED") or "true").strip().lower()
+        if enabled not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
+            raise ValueError("PARKSHARE_WORKER_ENABLED must be a boolean.")
         return cls(
             database_url=url,
             jwt_secret=values.get("JWT_SECRET") or local_secret(),
@@ -55,4 +65,7 @@ class Settings:
             cors_origins=tuple(x.strip() for x in (values.get("CORS_ORIGINS") or "http://localhost:5173,http://127.0.0.1:5173").split(",") if x.strip()),
             login_attempts=int(values.get("LOGIN_ATTEMPTS") or 5),
             login_window_seconds=int(values.get("LOGIN_WINDOW_SECONDS") or 300),
+            worker_enabled=enabled in ("true", "1", "yes", "on"),
+            worker_interval_seconds=int(values.get("PARKSHARE_WORKER_INTERVAL_SECONDS") or 30),
+            worker_batch_size=int(values.get("PARKSHARE_WORKER_BATCH_SIZE") or 100),
         )

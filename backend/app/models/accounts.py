@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import ForeignKey, String, Boolean, JSON, Integer
+from sqlalchemy import ForeignKey, String, Boolean, JSON, Integer, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, UTCDateTime, utc_now
@@ -48,3 +48,4 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(80))
     target: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    __table_args__ = (Index("ix_audit_log_action_target", "action", "target"),)

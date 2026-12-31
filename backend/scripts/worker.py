@@ -1,25 +1,41 @@
-"""Development maintenance runner; repeated transitions are safe under bay lock."""
-import time
-from app.core.settings import Settings
-from app.database import make_database,utc_now
-from app.services.market import lock_space,cleanup
-from app.models import Booking,Space
-from app.services.accounts import audit
-from sqlalchemy import select
-from datetime import timedelta
+"""Standalone maintenance process: python -m scripts.worker [--once]."""
+import argparse
+from dataclasses import asdict
+import logging
+import signal
 
-def run_once(factory):
-    with factory() as db:
-        ids=list(db.scalars(select(Space.id).order_by(Space.id)))
-    for id in ids:
-        with factory() as db:
-            lock_space(db,id)
-            cleanup(db,space_id=id)
-            for b in db.scalars(select(Booking).where(Booking.space_id==id,Booking.status=='CONFIRMED')):
-                if utc_now()>b.start+timedelta(minutes=b.policy['no_show_minutes']):
-                    b.status='NO_SHOW';audit(db,None,'booking.no_show',b.id)
-            db.commit()
-if __name__=='__main__':
-    _,factory=make_database(Settings.load().database_url)
-    while True:
-        run_once(factory);time.sleep(30)
+from app.core.settings import Settings
+from app.database import make_database
+from app.services.configuration import initialize_database
+from app.services.maintenance import MaintenanceWorker, run_once
+
+# Preserve previous imports of scripts.worker.run_once.
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--once", action="store_true", help="Process one cycle and exit.")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    settings = Settings.load()
+    engine, factory = make_database(settings.database_url)
+    try:
+        initialize_database(engine, factory)
+        if args.once:
+            print(asdict(run_once(factory, batch_size=settings.worker_batch_size)))
+            return
+        worker = MaintenanceWorker(factory, settings.worker_interval_seconds, settings.worker_batch_size)
+
+        def request_stop(signum, frame):
+            worker.stop_event.set()
+
+        signal.signal(signal.SIGINT, request_stop)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, request_stop)
+        worker.run_forever()
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

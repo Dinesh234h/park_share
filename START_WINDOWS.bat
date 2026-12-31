@@ -13,6 +13,7 @@ if errorlevel 1 (pause & exit /b 1)
 cd backend
 "..\.venv\Scripts\python.exe" -m scripts.seed_demo
 if errorlevel 1 (pause & exit /b 1)
+echo Background booking maintenance starts automatically with the API.
 start "" http://127.0.0.1:8000
 "..\.venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 pause

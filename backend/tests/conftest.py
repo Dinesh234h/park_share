@@ -23,7 +23,7 @@ def database_url(tmp_path):
 
 @pytest.fixture
 def client(database_url):
-    app = create_app(Settings(database_url=database_url, jwt_secret="testing-secret-" * 4, login_attempts=3))
+    app = create_app(Settings(database_url=database_url, jwt_secret="testing-secret-" * 4, login_attempts=3, worker_enabled=False))
     with TestClient(app) as c:
         yield c
 

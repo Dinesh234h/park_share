@@ -69,7 +69,7 @@ python -m alembic history
 python -m alembic check
 ```
 
-To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly.
+To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes.
 
 Do not manually stamp legacy databases or run `downgrade base` on a database you want to keep. The baseline downgrade removes ParkShare tables and their data. SQL-only/offline migration generation is unsupported because adoption needs a live schema inspection. For a multi-instance deployment, run migrations and initial configuration once before rolling out new application instances.
 
@@ -106,7 +106,30 @@ To run the real PostgreSQL tests, create a **disposable** database named e.g. pa
 
 Browser suite: run seed/start against a fresh disposable demo DB, then from repository root run `python e2e/test_browser.py` (set CHROMIUM to your Chrome/Chromium executable, PARKSHARE_URL to the running server). Browser tests mutate the disposable database. Offline preview: `python preview/test_preview.py` (same CHROMIUM environment setting). Rebuild preview after frontend changes via `python preview/build_preview.py`.
 
-Maintenance worker (optional second local terminal with backend as cwd): `python -m scripts.worker`. Releases expired holds and marks overdue confirmed bookings as no-show. Request-time hold expiry also runs on booking operations. The worker is not started by default.
+## Automated background maintenance
+
+The existing Windows launcher, Linux launcher and manual Uvicorn startup now start the maintenance worker automatically through the FastAPI lifespan. No second terminal is required. Stop the API with Ctrl+C and the worker stops and joins before its database connections are closed.
+
+The worker immediately checks due bookings, then waits 30 seconds between cycles by default. It processes candidate bays in configurable batches, releases expired holds, marks confirmed bookings as no-shows after the booked grace period, and records a single overstay audit event when an active booking exceeds its exit grace period. An overstaying car remains ACTIVE and the bay remains occupied until verified exit. Existing checkout fee and refund logic is preserved. Request-time hold expiry also remains as a fallback.
+
+Check `GET /api/health` for the embedded maintenance status. Administrators can view local cycle counts, recent transitions and the last success/error via `GET /api/v1/admin/maintenance` in Swagger UI. Example environment settings (copy to the project-root `.env`):
+
+```dotenv
+PARKSHARE_WORKER_ENABLED=true
+PARKSHARE_WORKER_INTERVAL_SECONDS=30
+PARKSHARE_WORKER_BATCH_SIZE=100
+```
+
+The interval may be 1–3600 seconds and the batch size 1–500 candidate bays. The same per-bay database lock as booking and access operations protects transitions; status changes and audit entries are committed together. Database failures are retried with bounded exponential backoff. PostgreSQL maintenance transactions use lock and statement timeouts. Shutdown interrupts the idle/retry wait and lets the current transaction finish.
+
+For deployments with several API processes, set `PARKSHARE_WORKER_ENABLED=false` in the shared environment, initialize/migrate the database once, then run a dedicated maintenance process from `backend/`:
+
+```sh
+python -m scripts.worker
+```
+
+Stop that process with Ctrl+C (or SIGTERM on Linux). A one-cycle maintenance invocation is also available via `python -m scripts.worker --once`. When the embedded worker is disabled, the API health endpoint reports "disabled"; it does not monitor a separate worker process. Use your deployment supervisor for restart and monitoring. The worker does not send email/user notifications, schedule reports, or charge additional overstay payments. A separate notification delivery feature and production monitoring remain future work.
+
 
 ## College live demo
 

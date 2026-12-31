@@ -65,7 +65,7 @@ class Booking(Base):
     rating:Mapped[int|None]=mapped_column(Integer,nullable=True)
     review:Mapped[str]=mapped_column(String(500),default='')
     created_at:Mapped[datetime]=mapped_column(UTCDateTime(),default=utc_now)
-    __table_args__=(CheckConstraint('start < "end"'),CheckConstraint('gross = commission + payout'),Index('ix_reservation','space_id','start','end'),Index('ix_bookings_status_expires','status','expires'),Index('ix_bookings_driver_created','driver_id','created_at','id'),Index('ix_bookings_created_id','created_at','id'),Index('ix_bookings_space_rating','space_id','rating'),)
+    __table_args__=(CheckConstraint('start < "end"'),CheckConstraint('gross = commission + payout'),Index('ix_reservation','space_id','start','end'),Index('ix_bookings_status_expires','status','expires'),Index('ix_bookings_driver_created','driver_id','created_at','id'),Index('ix_bookings_created_id','created_at','id'),Index('ix_bookings_space_rating','space_id','rating'),Index('ix_bookings_status_start','status','start'),Index('ix_bookings_status_end','status','end'),)
 
 class Ledger(Base):
     __tablename__='ledger'
