@@ -5,12 +5,16 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
     page=b.new_page(viewport={'width':1200,'height':900});errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
+    requests=[]
+    page.on('request',lambda r:requests.append(r.url) if r.url.startswith(('http://','https://')) else None)
     page.goto((Path(__file__).parent/'ParkShare_Interactive_Preview.html').resolve().as_uri())
     page.get_by_role('button',name='driver',exact=True).click()
     expect(page.get_by_role('heading',name='Welcome, Kushal')).to_be_visible()
     expect(page.get_by_text('OFFLINE PREVIEW',exact=False)).to_be_visible()
     page.get_by_role('link',name='Find parking',exact=True).first.click()
     expect(page.get_by_role('heading',name='3 available spaces')).to_be_visible()
+    expect(page.get_by_text('Offline preview',exact=True)).to_be_visible()
+    expect(page.get_by_role('button',name='Load street map')).to_have_count(0)
     page.get_by_role('button',name='Reserve',exact=True).first.click()
     page.get_by_role('button',name='Calculate preview quote').click()
     expect(page.get_by_text('Total to pay · INR')).to_be_visible()
@@ -25,6 +29,7 @@ with sync_playwright() as p:
     expect(page.get_by_role('heading',name='My parking spaces')).to_be_visible(); expect(page.get_by_role('heading',name='Cedar Courtyard',exact=True)).to_be_visible()
     page.set_viewport_size({'width':360,'height':800})
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert not requests,requests
     assert not errors,errors
     b.close()
 print('Offline preview smoke passed: role login, discovery, quote/hold/payment, access pass, owner switch, responsive layout.')

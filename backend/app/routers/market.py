@@ -47,15 +47,16 @@ def get_booking(db,u,id):
     return b
 def model(row,keys):return {k:getattr(row,k) for k in keys.split()}
 def space_view(s,private=False):
-    d=model(s,'id name area kind building bay vehicle covered rate days opens closes status')
-    d.update(lat=round(s.lat,2),lon=round(s.lon,2),verified=live(s))
-    if private:d.update(model(s,'address access identity permission permission_expiry evidence reason blackouts'))
+    d=model(s,'id name area kind vehicle covered rate days opens closes status')
+    lat,lon=public_coordinates(s.lat,s.lon)
+    d.update(lat=lat,lon=lon,verified=live(s))
+    if private:d.update(model(s,'building bay lat lon address access identity permission permission_expiry evidence reason blackouts'))
     return d
 def booking_view(db,b,u,secret,space=None,vehicle=None):
     s=space if space is not None else db.get(Space,b.space_id);d=model(b,'id group_id space_id start end expires status payment rate gross commission payout entry exit overstay rating review')
     d.update(space=s.name,area=s.area,bay=s.bay,vehicle=(vehicle if vehicle is not None else db.get(Vehicle,b.vehicle_id)).label)
     if b.driver_id==u.id and b.status in ('CONFIRMED','ACTIVE','COMPLETED'):
-        d.update(address=s.address,access=s.access)
+        d.update(address=s.address,access=s.access,lat=s.lat,lon=s.lon)
         if b.status in ('CONFIRMED','ACTIVE'):
             d['otp']=otp(b,secret,'entry' if b.status=='CONFIRMED' else 'exit')
             qr=QrCodeWidget(d['otp']);x0,y0,x1,y1=qr.getBounds()
@@ -71,6 +72,13 @@ class Strict(BaseModel): model_config=ConfigDict(extra='forbid')
 class Listing(Strict):
     name:str=Field(min_length=2,max_length=100)
     area:Literal['Indiranagar','Koramangala','Jayanagar','Whitefield','Mallathahalli']
+    lat:float|None=None
+    lon:float|None=None
+    @model_validator(mode='after')
+    def validate_pin(self):
+        if (self.lat is not None or self.lon is not None) and not pilot_coordinates(self.lat,self.lon):
+            raise ValueError('Provide both coordinates within the Bengaluru pilot region.')
+        return self
     kind:Literal['Residential','Commercial']='Residential'
     building:str=Field(default='',max_length=80)
     bay:str=Field(default='',max_length=40)
@@ -97,9 +105,10 @@ def insert_listing(db,u,body):
     cfg=read_marketplace_config(db)
     if not cfg.min_hourly_paise<=body.rate<=cfg.max_hourly_paise:fail(422,'Rate outside configured range.')
     data=body.model_dump();la,lo=AREAS[body.area]
+    lat,lon=data.pop('lat'),data.pop('lon')
     if not data['bay']:data['bay']='B-'+uid()[:7]
     if db.scalar(select(Space).where(Space.owner_id==u.id,Space.building==data['building'],Space.bay==data['bay'])):fail(409,'Duplicate bay.')
-    s=Space(owner_id=u.id,lat=la+.001,lon=lo-.001,**data)
+    s=Space(owner_id=u.id,lat=lat if lat is not None else la+.001,lon=lon if lon is not None else lo-.001,**data)
     db.add(s);db.flush();audit(db,u.id,'space.submitted',s.id)
     return s
 @router.get('/spaces')
@@ -147,17 +156,23 @@ def blackout(id:str,body:Window,db:DB,u:CurrentUser):
     if conflict(db,id,body.start,body.end):fail(409,'Existing reservation conflicts with this closure.')
     s.blackouts=[*s.blackouts,{'start':body.start.isoformat(),'end':body.end.isoformat()}];audit(db,u.id,'space.blackout',id);db.commit();return space_view(s,True)
 @router.get('/search')
-def search(db:DB,response:Response,area:str,start:datetime,end:datetime,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),sort:str='recommended',limit:PageLimit=None,offset:PageOffset=0):
+def search(db:DB,response:Response,start:datetime,end:datetime,area:str|None=None,lat:float|None=None,lon:float|None=None,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),sort:str='recommended',limit:PageLimit=None,offset:PageOffset=0):
     validate_page(limit,offset)
     cfg=read_marketplace_config(db);now=utc_now();validate_time(start,end,cfg,now)
-    if area not in AREAS:fail(422,'Choose a Bengaluru pilot locality.')
-    la,lo=AREAS[area];out=[]
+    if lat is not None or lon is not None:
+        if area is not None or not pilot_coordinates(lat,lon):fail(422,'Choose either a locality or both coordinates within the Bengaluru pilot region.')
+        la,lo=lat,lon
+    else:
+        if area not in AREAS:fail(422,'Choose a Bengaluru pilot locality.')
+        la,lo=AREAS[area]
+    out=[]
     low_lat,high_lat,low_lon,high_lon=search_bounds(la,lo,radius)
     # Filter geography and conflicting intervals in SQL. A single aggregated
     # rating per candidate owner includes reviews from all of that owner's bays.
     candidates=select(Space.id,Space.owner_id).where(
         Space.status=='LIVE',Space.vehicle==vehicle,
-        Space.lat.between(low_lat,high_lat),Space.lon.between(low_lon,high_lon),
+        Space.lat.between(low_lat-PUBLIC_GRID_HALF,high_lat+PUBLIC_GRID_HALF),
+        Space.lon.between(low_lon-PUBLIC_GRID_HALF,high_lon+PUBLIC_GRID_HALF),
         ~exists(select(Booking.id).where(*blocking_booking_conditions(Space.id,start,end,now)))
     ).cte('search_candidates')
     ratings=(select(Space.owner_id,func.avg(Booking.rating).label('rating'))
@@ -168,14 +183,14 @@ def search(db:DB,response:Response,area:str,start:datetime,end:datetime,vehicle:
            .join(candidates,candidates.c.id==Space.id)
            .outerjoin(ratings,ratings.c.owner_id==Space.owner_id))
     for s,rating in db.execute(query):
-        d=distance(la,lo,s.lat,s.lon)
+        d=distance(la,lo,*public_coordinates(s.lat,s.lon))
         if d>radius or not live(s) or not within(s,start,end):continue
         # PostgreSQL AVG returns Decimal for integer ratings; SQLite returns float.
         rating_value=float(rating) if rating is not None else cfg.default_rating_tenths/10
         out.append({**space_view(s),'distance':round(d,3),'rating':round(rating_value,1),'new_owner':rating is None,'gross':pricing(s.rate,(end-start).total_seconds(),cfg.commission_bps)['gross']})
     maxprice=max([x['rate'] for x in out],default=1)
     for x in out:
-        x['components']=[cfg.distance_weight/100*(1-x['distance']/radius),cfg.price_weight/100*(1-x['rate']/maxprice),cfg.rating_weight/100*x['rating']/5,cfg.verified_weight/100]
+        x['components']=[cfg.distance_weight/100*max(0,1-x['distance']/radius),cfg.price_weight/100*(1-x['rate']/maxprice),cfg.rating_weight/100*x['rating']/5,cfg.verified_weight/100]
         x['score']=round(sum(x['components']),4)
     key={'price':lambda x:x['rate'],'distance':lambda x:x['distance'],'rating':lambda x:-x['rating']}.get(sort,lambda x:-x['score'])
     rows=sorted(out,key=lambda x:(key(x),x['distance'],x['rate'],x['id']))
