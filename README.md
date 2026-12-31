@@ -69,7 +69,7 @@ python -m alembic history
 python -m alembic check
 ```
 
-To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes.
+To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes. Revision 0005 adds the gateway order/reconciliation table; downgrade refuses to discard stored gateway orders.
 
 Do not manually stamp legacy databases or run `downgrade base` on a database you want to keep. The baseline downgrade removes ParkShare tables and their data. SQL-only/offline migration generation is unsupported because adoption needs a live schema inspection. For a multi-instance deployment, run migrations and initial configuration once before rolling out new application instances.
 
@@ -101,6 +101,12 @@ Alembic revision 0003 adds five composite indexes for geographic candidate filte
 - New owner/manager listings may include both private `lat` and `lon`; omitted coordinates retain the synthetic locality pin. Search returns a 0.01° grid point, not the private point, and omits building/bay/address fields. The radius filter, distance and score use the same public point to avoid exposing precise locations via repeated distance queries. This is an approximate straight-line search, not road distance. Exact pins are visible only in authorized private listing views and the booking driver's confirmed/active/completed booking response. Names and user-supplied content can still identify places; production moderation is needed.
 - Use synthetic locations for demos. Device coordinates enter search query parameters (and may appear in HTTP access logs); do not enable sensitive query logging in production. The confirmed demo pin link opens OSM only on a user click; there is no address geocoder, turn-by-turn navigation or real availability guarantee.
 - Local demonstration only: public street tiles are best-effort. Before a public launch, configure an appropriate supported tile service or review [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/) including an actual project contact email and the provider's usage requirements. No OSM service availability is assumed by tests.
+
+## Razorpay test-mode integration (optional)
+
+ParkShare defaults to `local_demo`, so a fresh download still runs with no external payment account. See [test-payment setup and interview notes](docs/RAZORPAY_TEST_PAYMENTS.md) for step-by-step setup. The optional mode creates Razorpay test orders server-side, verifies callback and webhook signatures, checks captured payment and paid order facts with the provider, and atomically confirms the booking group. It never accepts live keys. The offline file has only its local simulation.
+
+Run the isolated mocked checkout browser test from repository root with `python e2e/test_gateway_browser.py` (set CHROMIUM as for the other browser tests). It uses fake credentials and intercepts the external script. All automated payment tests use a fake provider; an actual Razorpay Test Mode transaction must be verified using your own sandbox credentials before claiming an end-to-end live-provider integration.
 
 ## Build and test
 
@@ -168,4 +174,4 @@ preview/                 Standalone offline interactive preview + its test
 docs/                    Test report, architecture and limitations
 ```
 
-See docs/IMPLEMENTATION_STATUS.md for what remains. In particular, the pilot uses a local payment adapter, synthetic declarations, a schematic area diagram, and manual code entry. There is no production deployment authorization. Do not use real private documents, payments, or property data in this prototype.
+See docs/IMPLEMENTATION_STATUS.md for what remains. In particular, the pilot uses a local payment adapter or optional Razorpay test checkout, synthetic declarations, approximate interactive map pins, and manual code entry. There is no production deployment authorization. Do not use real private documents, payments, or property data in this prototype.

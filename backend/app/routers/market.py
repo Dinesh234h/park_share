@@ -7,7 +7,7 @@ from sqlalchemy import select,func,exists,or_,true
 from app.core.dependencies import CurrentUser,AdminUser
 from app.core.pagination import PageLimit,PageOffset,page_query,page_results,page_headers,validate_page
 from app.database import DB,utc_now
-from app.models import User,AuditLog,Space,Booking,Ledger,Vehicle,Dispute,GuardAssignment
+from app.models import User,AuditLog,Space,Booking,Ledger,Vehicle,Dispute,GuardAssignment,GatewayOrder
 from app.models.market import uid
 from app.services.accounts import audit
 from app.services.configuration import read_marketplace_config
@@ -52,7 +52,7 @@ def space_view(s,private=False):
     d.update(lat=lat,lon=lon,verified=live(s))
     if private:d.update(model(s,'building bay lat lon address access identity permission permission_expiry evidence reason blackouts'))
     return d
-def booking_view(db,b,u,secret,space=None,vehicle=None):
+def booking_view(db,b,u,secret,space=None,vehicle=None,gateway=None):
     s=space if space is not None else db.get(Space,b.space_id);d=model(b,'id group_id space_id start end expires status payment rate gross commission payout entry exit overstay rating review')
     d.update(space=s.name,area=s.area,bay=s.bay,vehicle=(vehicle if vehicle is not None else db.get(Vehicle,b.vehicle_id)).label)
     if b.driver_id==u.id and b.status in ('CONFIRMED','ACTIVE','COMPLETED'):
@@ -62,6 +62,8 @@ def booking_view(db,b,u,secret,space=None,vehicle=None):
             qr=QrCodeWidget(d['otp']);x0,y0,x1,y1=qr.getBounds()
             drawing=Drawing(110,110,transform=[110/(x1-x0),0,0,110/(y1-y0),0,0]);drawing.add(qr)
             d['qr']='data:image/svg+xml;base64,'+base64.b64encode(renderSVG.drawToString(drawing).encode()).decode()
+    if gateway is not None and (b.driver_id==u.id or 'admin' in roles(u)):
+        d.update(payment_provider='RAZORPAY_TEST',gateway_status=gateway.status,gateway_reason=gateway.reason)
     if 'guard' in roles(u): 
         for k in ('gross','commission','payout','rate','overstay','review','rating','payment'):d.pop(k,None)
     return d
@@ -223,10 +225,10 @@ def check_reservation(db,u,body,locking=False):
         if i and overlap(windows[i-1].start,windows[i-1].end,w.start,w.end):fail(422,'Requested nights overlap.')
     return s,cfg,windows
 @router.post('/quotes')
-def quote(body:Reservation,db:DB,u:CurrentUser):
+def quote(body:Reservation,db:DB,u:CurrentUser,request:Request):
     s,cfg,windows=check_reservation(db,u,body)
     parts=[pricing(s.rate,(w.end-w.start).total_seconds(),cfg.commission_bps) for w in windows]
-    return {k:sum(p[k] for p in parts) for k in ('gross','commission','payout')}|{'rate':s.rate,'occurrences':len(parts),'mode':'LOCAL_DEMO','hold_minutes':cfg.hold_minutes}
+    return {k:sum(p[k] for p in parts) for k in ('gross','commission','payout')}|{'rate':s.rate,'occurrences':len(parts),'mode':request.app.state.settings.payment_mode.upper(),'hold_minutes':cfg.hold_minutes}
 @router.post('/bookings',status_code=201)
 def hold(body:Reservation,db:DB,u:CurrentUser,request:Request):
     s,cfg,windows=check_reservation(db,u,body,True);cleanup(db,space_id=s.id);group=uid();result=[]
@@ -237,10 +239,11 @@ def hold(body:Reservation,db:DB,u:CurrentUser,request:Request):
 class Pay(Strict):success:bool=True
 @router.post('/bookings/{id}/pay')
 def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
-    if os.getenv('PARKSHARE_ENV')=='production':fail(503,'Local demo payments are disabled in production.')
+    if os.getenv('PARKSHARE_ENV')=='production' or request.app.state.settings.payment_mode!='local_demo':fail(503,'Local demo payments are disabled in this mode.')
     b=get_booking(db,u,id)
     if b.driver_id!=u.id:fail(403,'Only the driver can pay.')
     s=lock_space(db,b.space_id)
+    if db.get(GatewayOrder,b.group_id):fail(409,'Use Razorpay test checkout for this order.')
     group=list(db.scalars(select(Booking).where(Booking.group_id==b.group_id).execution_options(populate_existing=True)))
     if all(x.payment=='CAPTURED' for x in group):return [booking_view(db,x,u,request.app.state.settings.jwt_secret) for x in group]
     if not live(s) or any(x.status!='HELD' or x.expires<=utc_now() for x in group):fail(409,'Hold expired or listing permission changed. Search again.')
@@ -255,12 +258,12 @@ def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
 def bookings(db:DB,u:CurrentUser,request:Request,response:Response,limit:PageLimit=None,offset:PageOffset=0):
     validate_page(limit,offset)
     cleanup(db);db.commit()
-    query=(select(Booking,Space,Vehicle).join(Space,Space.id==Booking.space_id)
-           .join(Vehicle,Vehicle.id==Booking.vehicle_id).where(booking_scope(u))
+    query=(select(Booking,Space,Vehicle,GatewayOrder).join(Space,Space.id==Booking.space_id)
+           .join(Vehicle,Vehicle.id==Booking.vehicle_id).outerjoin(GatewayOrder,GatewayOrder.group_id==Booking.group_id).where(booking_scope(u))
            .order_by(Booking.created_at.desc(),Booking.id.desc()))
     query=page_query(db,query,response,limit,offset)
-    return [booking_view(db,b,u,request.app.state.settings.jwt_secret,space,vehicle)
-            for b,space,vehicle in db.execute(query)]
+    return [booking_view(db,b,u,request.app.state.settings.jwt_secret,space,vehicle,gateway)
+            for b,space,vehicle,gateway in db.execute(query)]
 @router.post('/bookings/{id}/cancel')
 def cancel(id:str,db:DB,u:CurrentUser,request:Request):
     b=get_booking(db,u,id)
@@ -269,6 +272,7 @@ def cancel(id:str,db:DB,u:CurrentUser,request:Request):
     if b.status=='CANCELLED':return booking_view(db,b,u,request.app.state.settings.jwt_secret)
     if b.status not in ('HELD','CONFIRMED'):fail(409,'Booking cannot be cancelled now.')
     if b.payment=='CAPTURED':
+        if db.get(GatewayOrder,b.group_id):fail(409,'Captured Razorpay test bookings require manual refund review; no simulated refund is issued.')
         full=b.driver_id!=u.id or (b.start-utc_now()).total_seconds()>=b.policy['cancellation_full_minutes']*60
         amt=b.gross if full else rounded(Decimal(b.gross)*b.policy['cancellation_partial_bps']/10000)
         c=rounded(Decimal(b.commission)*amt/b.gross)

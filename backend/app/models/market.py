@@ -92,3 +92,21 @@ class GuardAssignment(Base):
     guard_id:Mapped[int]=mapped_column(ForeignKey('users.id'),primary_key=True)
     owner_id:Mapped[int]=mapped_column(ForeignKey('users.id'),primary_key=True)
     building:Mapped[str]=mapped_column(String(80),primary_key=True)
+
+
+class GatewayOrder(Base):
+    """One immutable Razorpay test order per reservation group."""
+    __tablename__='gateway_orders'
+    group_id:Mapped[str]=mapped_column(String(36),primary_key=True)
+    booking_id:Mapped[str]=mapped_column(ForeignKey('bookings.id'),unique=True)
+    amount:Mapped[int]=mapped_column(Integer)
+    currency:Mapped[str]=mapped_column(String(3),default='INR')
+    order_id:Mapped[str|None]=mapped_column(String(80),unique=True,nullable=True)
+    payment_id:Mapped[str|None]=mapped_column(String(80),unique=True,nullable=True)
+    status:Mapped[str]=mapped_column(String(30),default='CREATING')
+    reason:Mapped[str]=mapped_column(String(160),default='')
+    created_at:Mapped[datetime]=mapped_column(UTCDateTime(),default=utc_now)
+    updated_at:Mapped[datetime]=mapped_column(UTCDateTime(),default=utc_now)
+    __table_args__=(CheckConstraint('amount > 0'),CheckConstraint("currency = 'INR'"),
+                    CheckConstraint("status IN ('CREATING','OPEN','CREATE_UNCERTAIN','CAPTURED','REVIEW_REQUIRED','REFUNDED_UNFULFILLED')"),
+                    Index('ix_gateway_orders_status_updated','status','updated_at'))

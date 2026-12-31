@@ -9,7 +9,7 @@ from app.core.dependencies import AdminUser
 from app.services.maintenance import MaintenanceWorker
 from app.core.rate_limit import LoginLimiter
 from app.database import make_database, DB
-from app.routers import admin, auth, users, market
+from app.routers import admin, auth, users, market, payments
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -60,7 +60,7 @@ def create_app(settings=None):
         worker = app.state.maintenance_worker
         return worker.snapshot() if worker is not None else {"status": "disabled"}
 
-    for router in (auth.router, users.router, admin.router, market.router):
+    for router in (auth.router, users.router, admin.router, market.router, payments.router):
         app.include_router(router, prefix="/api")
         app.include_router(router, prefix="/api/v1")
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"

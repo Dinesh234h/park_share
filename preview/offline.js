@@ -31,6 +31,7 @@
    if(path.endsWith('register')){if(user)return fail('Account exists',409);user={id:Date.now(),name:body.name,email:body.email,roles:body.roles,kyc_status:'not_submitted',created_at:new Date().toISOString(),consent_at:new Date().toISOString(),deletion_requested_at:null};state.users.push(user)}
    if(!user)return fail('Use a demo account or register locally',401);return ok({access_token:'offline-'+user.id,user});
   }
+  if(path==='/payments/config')return ok({mode:'local_demo'});
   if(path==='/configuration')return ok(state.config);
   if(path==='/search'){let w={start:q.get('start'),end:q.get('end')},rows=state.spaces.filter(s=>s.area===q.get('area')&&s.distance<=Number(q.get('radius'))&&eligible(s,w,q.get('vehicle'))).map(s=>({...pub(s),gross:price(s,w).gross,rating:3,new_owner:true})),max=Math.max(1,...rows.map(x=>x.rate));rows.forEach(x=>{x.components=[.4*(1-x.distance/Number(q.get('radius'))),.3*(1-x.rate/max),.12,.1];x.score=x.components.reduce((a,b)=>a+b,0)});let sort=q.get('sort');rows.sort((a,b)=>sort==='price'?a.rate-b.rate:sort==='distance'?a.distance-b.distance:b.score-a.score);return ok(rows)}
   if(!u)return fail('Sign in',401);
