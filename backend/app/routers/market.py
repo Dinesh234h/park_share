@@ -373,3 +373,11 @@ def receipt(id:str,db:DB,u:CurrentUser):
 @router.get('/admin/audit')
 def audit_list(db:DB,u:AdminUser):
     return [model(a,'id actor_id action target created_at') for a in db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(100))]
+
+
+@router.get('/reports/analytics')
+def analytics(db: DB, u: CurrentUser, days: int = Query(7, ge=1, le=90)):
+    from app.services.analytics import summarize
+    if not roles(u).intersection({'owner', 'manager', 'admin'}):
+        fail(403, 'Operator access required.')
+    return summarize(db, None if 'admin' in roles(u) else u.id, days, utc_now())
