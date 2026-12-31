@@ -1,4 +1,31 @@
-# ParkShare — interactive Bengaluru pilot prototype
+# ParkShare
+
+**A parking marketplace prototype for Bengaluru.** Drivers search for a bay, reserve a time window and present a signed pass at the gate. Owners manage listings and earnings, building managers handle multiple bays, guards verify arrivals, and admins review listings and disputes.
+
+[Run on Windows](#quick-start-windows-1011) · [Run with Docker](#run-the-isolated-docker-demo) · [Architecture and data model](docs/ARCHITECTURE.md) · [Demo and interview guide](docs/INTERVIEW.md) · [CI runs](https://github.com/Dinesh234h/park_share/actions)
+
+![ParkShare driver dashboard from the demo](docs/previews/marketplace-dashboard.png)
+
+## What happens when two drivers choose the same bay?
+
+Both drivers may see the same search result. The API checks availability again when it creates a hold. PostgreSQL rejects overlapping reservations for the same bay with an exclusion constraint. A booking ending at 11 AM can coexist with one starting at 11 AM. Gate access separately enforces one active vehicle per bay.
+
+| Layer | Implementation |
+| --- | --- |
+| Web | React, Vite, Leaflet, optional OpenStreetMap tiles and local QR decoding |
+| API | Python 3.12, FastAPI, SQLAlchemy, Argon2id and revocable sessions |
+| Storage | PostgreSQL 16 with Alembic migrations, SQLite for local evaluation |
+| Operations | Background maintenance, signed QR passes, OTP fallback and PDF receipts |
+| Analytics | Live occupancy, ledger totals and a [seven-day booking forecast](docs/FORECAST.md) |
+| Delivery | Docker Compose, GitHub Actions, pytest and Playwright |
+
+**Demo scope.** Use synthetic data only. Checkout uses local simulation or Razorpay test mode. The forecast shows a labeled example when history is sparse. The downloadable Docker image is for evaluation. There is no public production service.
+
+## Try it in three minutes
+
+1. Start the full app below. Choose **Driver → Find parking** and calculate a quote for an available bay.
+2. Acquire a hold, simulate payment and open **Bookings** to view the receipt and entry pass.
+3. Switch to **Owner → Analytics**. Compare occupancy with booking starts and expand the synthetic example if offered. The standalone HTML preview covers only a subset of these flows.
 
 ## Run the isolated Docker demo
 
@@ -19,7 +46,6 @@ GitHub Actions builds and smoke-tests the container on a disposable PostgreSQL i
 For a private staging deployment, run the image's default command on a managed container host with a dedicated PostgreSQL database, an explicit strong JWT_SECRET, PARKSHARE_ENV=production, PARKSHARE_DEMO_ENABLED=false and PARKSHARE_COOKIE_SECURE=true. Configure secrets on the host. Use HTTPS, the assigned PORT (default 8000), and /api/health. Enable btree_gist on PostgreSQL and back up data before rollout. Start one instance for migrations and the embedded worker. The default command skips demo seeding. Verify registration and sign-in over HTTPS. Retain the previous image and a tested backup for rollback. Production payment collection remains disabled. No hosting service is provisioned by this workflow.
 
 
-ParkShare connects fictional parking hosts with drivers. This is an engineering mini-project implementation, **not a public marketplace, production-hardened deployment, or real payment system**.
 
 ## Quick start (Windows 10/11)
 
@@ -149,7 +175,7 @@ cd ../backend
 pytest -q
 ```
 
-To run the real PostgreSQL tests, create a **disposable** database named e.g. parkshare_test, set PARKSHARE_TEST_POSTGRES_URL to its psycopg SQLAlchemy URL, then run pytest. The fixture drops that database's ParkShare tables and Alembic version table before tests; it requires a database ending in _test. The supplied CI definition invokes both database suites, but CI was not run here.
+To run the real PostgreSQL tests, create a **disposable** database named e.g. parkshare_test, set PARKSHARE_TEST_POSTGRES_URL to its psycopg SQLAlchemy URL, then run pytest. The fixture drops that database's ParkShare tables and Alembic version table before tests; it requires a database ending in _test. The [CI workflow](.github/workflows/ci.yml) runs both database suites, builds the frontend and checks the Docker demo after recreating the app container.
 
 Authentication browser checks: run against a fresh local demo server with `python e2e/test_auth_browser.py`. Browser suite: run seed/start against a fresh disposable demo DB, then from repository root run `python e2e/test_browser.py` (set CHROMIUM to your Chrome/Chromium executable, PARKSHARE_URL to the running server). Browser tests mutate the disposable database. Offline preview: `python preview/test_preview.py` (same CHROMIUM environment setting). Rebuild preview after frontend changes via `python preview/build_preview.py`.
 
@@ -187,7 +213,7 @@ Stop that process with Ctrl+C (or SIGTERM on Linux). A one-cycle maintenance inv
 5. Guard: use the seeded confirmed booking on the initial fresh demo, which starts two minutes before seeding. Obtain the entry QR or OTP from Driver → Bookings, switch to Guard → Gate roster, scan the signed QR or enter OTP and the actual vehicle label, then check in; switch back for the fresh exit credential. The entry window is real, so use the example promptly (15 minutes). A future booking rejects early entry.
 6. Owner: earnings report and ledger PDF; dispute/review after completed booking. Admin can resolve a dispute and inspect audit trail.
 7. Manager: 50 synthetic commercial bays in Tech Square. Search Whitefield from 20:00 to 07:00 next day, reserve and quote multiple consecutive nights. Manager can add individual bays or a batch.
-8. Show test results from docs/TEST_REPORT.md and describe limitations.
+8. Open the latest successful GitHub Actions run and explain what the tests cover. The historical test report documents an earlier release.
 
 ## Project files
 
