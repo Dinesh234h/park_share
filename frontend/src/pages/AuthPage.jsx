@@ -4,21 +4,21 @@ import {ArrowRight, MapPin, LockKeyhole, Building2, CarFront, CircleCheck, Alert
 import Brand from '../components/Brand'
 import {RoleChoices} from '../components/Roles'
 import {useAuth} from '../context/Auth'
-import {api} from '../services/api'
 
 export default function AuthPage({register=false}){
- const {user,signIn}=useAuth()
+ const {user,loading,demoEnabled,authenticate,error:authError}=useAuth()
  const navigate=useNavigate()
  const [name,setName]=useState(''), [email,setEmail]=useState(''), [password,setPassword]=useState('')
  const [roles,setRoles]=useState(['driver']),[consent,setConsent]=useState(false)
  const [error,setError]=useState(''),[busy,setBusy]=useState(false)
+ if(loading) return <div className="centered">Loading your account…</div>
  if(user) return <Navigate to="/dashboard" replace/>
- async function demo(role){setBusy(true);setError("");try{signIn(await api("/auth/login",{method:"POST",body:{email:role+"@parkshare.example.com",password:"ParkShareDemo123!"}}));navigate("/dashboard")}catch(e){setError(e.message)}finally{setBusy(false)}}
+ async function demo(role){setBusy(true);setError("");try{await authenticate("/auth/login",{email:role+"@parkshare.example.com",password:"ParkShareDemo123!"});navigate("/dashboard")}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function submit(e){
   e.preventDefault();setError('');setBusy(true)
   try{
-   const data=await api(register?'/auth/register':'/auth/login',{method:'POST',body:register?{name,email,password,roles,consent}:{email,password}})
-   signIn(data);navigate('/dashboard')
+   await authenticate(register?'/auth/register':'/auth/login',register?{name,email,password,roles,consent}:{email,password})
+   navigate('/dashboard')
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  return <main className="auth-shell">
@@ -48,10 +48,10 @@ export default function AuthPage({register=false}){
      <label>Password<input type="password" autoComplete={register?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)} minLength={register?10:1} maxLength={128} placeholder={register?'At least 10 characters':'Enter your password'} required/></label>
      {register&&<><fieldset><legend>I want to use ParkShare as</legend><RoleChoices selected={roles} onChange={setRoles}/></fieldset>
      <label className="checkbox"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required/><span>I consent to ParkShare storing my account details for this prototype. I can request deletion from my profile.</span></label></>}
-     {error&&<div role="alert" className="alert"><AlertCircle size={18}/>{error}</div>}
+     {(error||authError)&&<div role="alert" className="alert"><AlertCircle size={18}/>{error||authError}</div>}
      <button className="primary" disabled={busy||(register&&!roles.length)}>{busy?'Please wait…':register?'Create account':'Sign in'}<ArrowRight size={18}/></button>
     </form>
-    {!register&&<div className="demo-login"><h3>Explore a demo account</h3><p className="muted">Synthetic data · no real payments</p><div>{["driver","owner","manager","guard","admin"].map(r=><button key={r} className="secondary" disabled={busy} onClick={()=>demo(r)}>{r==="manager"?"Building manager":r}</button>)}</div></div>}<div className="auth-note"><LockKeyhole size={16}/> Passwords are securely hashed. No real payments are collected.</div>
+    {!register&&demoEnabled&&<div className="demo-login"><h3>Explore a demo account</h3><p className="muted">Synthetic data · no real payments</p><div>{["driver","owner","manager","guard","admin"].map(r=><button key={r} className="secondary" disabled={busy} onClick={()=>demo(r)}>{r==="manager"?"Building manager":r}</button>)}</div></div>}<div className="auth-note"><LockKeyhole size={16}/> Passwords are securely hashed. No real payments are collected.</div>
    </div>
   </section>
  </main>

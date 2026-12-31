@@ -236,7 +236,7 @@ def hold(body:Reservation,db:DB,u:CurrentUser,request:Request):
 class Pay(Strict):success:bool=True
 @router.post('/bookings/{id}/pay')
 def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
-    if os.getenv('PARKSHARE_ENV')=='production' or request.app.state.settings.payment_mode!='local_demo':fail(503,'Local demo payments are disabled in this mode.')
+    if request.app.state.settings.is_production or request.app.state.settings.payment_mode!='local_demo':fail(503,'Local demo payments are disabled in this mode.')
     b=get_booking(db,u,id)
     if b.driver_id!=u.id:fail(403,'Only the driver can pay.')
     s=lock_space(db,b.space_id)

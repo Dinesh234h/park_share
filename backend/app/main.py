@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import asyncio
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
@@ -45,7 +47,28 @@ def create_app(settings=None):
     app.state.login_limiter = LoginLimiter(settings.login_attempts, settings.login_window_seconds)
     app.state.registration_limiter = LoginLimiter(10, 3600)
     app.state.access_limiter = LoginLimiter(5, 300)
-    app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST", "PATCH", "PUT"], allow_headers=["Authorization", "Content-Type"], expose_headers=["X-Total-Count", "X-Limit", "X-Offset"])
+    app.state.refresh_limiter = LoginLimiter(30, 60)
+    app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "PUT"], allow_headers=["Authorization", "Content-Type", "X-ParkShare-Session", "X-ParkShare-Session-Id"], expose_headers=["X-Total-Count", "X-Limit", "X-Offset"])
+
+    @app.middleware("http")
+    async def response_security(request: Request, call_next):
+        response=await call_next(request)
+        response.headers["X-Content-Type-Options"]="nosniff"
+        response.headers["X-Frame-Options"]="DENY"
+        response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"]="camera=(self), geolocation=(self), microphone=()"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"]="no-store"
+        if settings.is_production and request.url.scheme=="https":
+            response.headers["Strict-Transport-Security"]="max-age=31536000"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def safe_validation(_request, exc):
+        # FastAPI/Pydantic validation errors can echo invalid input, including
+        # passwords and payment/QR credentials. Return only actionable fields.
+        details=[{"loc":list(err["loc"]),"msg":err["msg"],"type":err["type"]} for err in exc.errors()]
+        return JSONResponse(status_code=422,content={"detail":details})
 
     @app.get("/api/health", tags=["System"])
     def health(db: DB):

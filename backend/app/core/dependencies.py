@@ -4,8 +4,10 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt
 
 from app.core.security import decode_token
-from app.database import DB
-from app.models import User
+from app.database import DB, utc_now
+from app.models import User,AuthSession
+from sqlalchemy import select
+from app.services.sessions import user_allowed
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -15,12 +17,18 @@ def current_user(request: Request, db: DB, credentials: Annotated[HTTPAuthorizat
     if credentials is None:
         raise unauthorized
     try:
-        user_id = decode_token(credentials.credentials, request.app.state.settings)
-    except (jwt.InvalidTokenError, ValueError, TypeError):
+        user_id, sid = decode_token(credentials.credentials, request.app.state.settings)
+    except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
         raise unauthorized from None
-    user = db.get(User, user_id)
-    if not user or not user.active:
+    now=utc_now()
+    # Join the session check with the user read; role loading remains
+    # unchanged and no per-object query growth is introduced.
+    user=db.scalar(select(User).join(AuthSession,AuthSession.user_id==User.id).where(
+        User.id==user_id, User.active.is_(True), AuthSession.id==sid, AuthSession.revoked_at.is_(None),
+        AuthSession.expires_at>now, AuthSession.idle_expires_at>now))
+    if not user_allowed(user, request.app.state.settings):
         raise unauthorized
+    request.state.auth_session_id=sid
     return user
 
 

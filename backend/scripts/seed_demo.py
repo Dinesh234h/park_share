@@ -36,7 +36,7 @@ def seed(db):
         start=now+timedelta(days=n,minutes=-2 if n==0 else 0);end=start+timedelta(hours=1);b=Booking(group_id=uid(),space_id=s.id,driver_id=v.driver_id,vehicle_id=v.id,start=start,end=end,expires=now,status=st,payment=pt,rate=s.rate,policy=MarketplaceConfig().model_dump(),**pricing(s.rate,3600),rating=5 if n==-3 else None,entry=start if n<0 else None,exit=end if n<0 else None);db.add(b);db.flush();db.add(Ledger(booking_id=b.id,kind='CAPTURE',gross=b.gross,commission=b.commission,payout=b.payout))
     db.commit()
 if __name__=='__main__':
-    if os.getenv('PARKSHARE_ENV')=='production':raise SystemExit('Demo seeds prohibited in production.')
+    if not Settings.load().demos_allowed:raise SystemExit('Demo seed accounts are disabled.')
     engine,factory=make_database(Settings.load().database_url);initialize_database(engine,factory)
     with factory() as db:seed(db)
     print('Synthetic accounts ready. role@parkshare.example.com / ParkShareDemo123!')
