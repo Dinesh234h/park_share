@@ -32,7 +32,7 @@ class Space(Base):
     status:Mapped[str]=mapped_column(String(20),default='SUBMITTED',index=True)
     reason:Mapped[str]=mapped_column(String(250),default='')
     blackouts:Mapped[list]=mapped_column(JSON,default=list)
-    __table_args__=(CheckConstraint('rate > 0'),UniqueConstraint('owner_id','building','bay'),)
+    __table_args__=(CheckConstraint('rate > 0'),UniqueConstraint('owner_id','building','bay'),Index('ix_spaces_search_bounds','status','vehicle','lat','lon'),)
 
 class Vehicle(Base):
     __tablename__='vehicles'
@@ -65,7 +65,7 @@ class Booking(Base):
     rating:Mapped[int|None]=mapped_column(Integer,nullable=True)
     review:Mapped[str]=mapped_column(String(500),default='')
     created_at:Mapped[datetime]=mapped_column(UTCDateTime(),default=utc_now)
-    __table_args__=(CheckConstraint('start < "end"'),CheckConstraint('gross = commission + payout'),Index('ix_reservation','space_id','start','end'),)
+    __table_args__=(CheckConstraint('start < "end"'),CheckConstraint('gross = commission + payout'),Index('ix_reservation','space_id','start','end'),Index('ix_bookings_status_expires','status','expires'),Index('ix_bookings_driver_created','driver_id','created_at','id'),Index('ix_bookings_created_id','created_at','id'),Index('ix_bookings_space_rating','space_id','rating'),)
 
 class Ledger(Base):
     __tablename__='ledger'

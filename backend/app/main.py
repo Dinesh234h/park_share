@@ -29,7 +29,7 @@ def create_app(settings=None):
     app.state.login_limiter = LoginLimiter(settings.login_attempts, settings.login_window_seconds)
     app.state.registration_limiter = LoginLimiter(10, 3600)
     app.state.access_limiter = LoginLimiter(5, 300)
-    app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST", "PATCH", "PUT"], allow_headers=["Authorization", "Content-Type"])
+    app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST", "PATCH", "PUT"], allow_headers=["Authorization", "Content-Type"], expose_headers=["X-Total-Count", "X-Limit", "X-Offset"])
 
     @app.get("/api/health", tags=["System"])
     def health(db: DB):

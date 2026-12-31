@@ -1,10 +1,11 @@
 from datetime import datetime,timedelta
 from typing import Literal
 from pydantic import BaseModel,Field,field_validator,model_validator,ConfigDict
-from fastapi import APIRouter,HTTPException,Request,Query
+from fastapi import APIRouter,HTTPException,Request,Query,Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select,func
+from sqlalchemy import select,func,exists,or_,true
 from app.core.dependencies import CurrentUser,AdminUser
+from app.core.pagination import PageLimit,PageOffset,page_query,page_results,page_headers,validate_page
 from app.database import DB,utc_now
 from app.models import User,AuditLog,Space,Booking,Ledger,Vehicle,Dispute,GuardAssignment
 from app.models.market import uid
@@ -26,6 +27,20 @@ def scoped(db,u,s):
     return 'admin' in roles(u) or s.owner_id==u.id or ('guard' in roles(u) and db.get(GuardAssignment,(u.id,s.owner_id,s.building)) is not None)
 def own(db,u,b):
     return b.driver_id==u.id or scoped(db,u,db.get(Space,b.space_id))
+def booking_scope(u):
+    """SQL equivalent of own() for list queries; applied before pagination."""
+    if 'admin' in roles(u):
+        return true()
+    space_scope=Space.owner_id==u.id
+    if 'guard' in roles(u):
+        assigned=exists(select(GuardAssignment.guard_id).where(
+            GuardAssignment.guard_id==u.id,
+            GuardAssignment.owner_id==Space.owner_id,
+            GuardAssignment.building==Space.building))
+        space_scope=or_(space_scope,assigned)
+    return or_(Booking.driver_id==u.id,exists(select(Space.id).where(
+        Space.id==Booking.space_id,space_scope)).correlate(Booking))
+
 def get_booking(db,u,id):
     b=db.get(Booking,id)
     if not b or not own(db,u,b):fail(404,'Booking not found.')
@@ -36,9 +51,9 @@ def space_view(s,private=False):
     d.update(lat=round(s.lat,2),lon=round(s.lon,2),verified=live(s))
     if private:d.update(model(s,'address access identity permission permission_expiry evidence reason blackouts'))
     return d
-def booking_view(db,b,u,secret):
-    s=db.get(Space,b.space_id);d=model(b,'id group_id space_id start end expires status payment rate gross commission payout entry exit overstay rating review')
-    d.update(space=s.name,area=s.area,bay=s.bay,vehicle=db.get(Vehicle,b.vehicle_id).label)
+def booking_view(db,b,u,secret,space=None,vehicle=None):
+    s=space if space is not None else db.get(Space,b.space_id);d=model(b,'id group_id space_id start end expires status payment rate gross commission payout entry exit overstay rating review')
+    d.update(space=s.name,area=s.area,bay=s.bay,vehicle=(vehicle if vehicle is not None else db.get(Vehicle,b.vehicle_id)).label)
     if b.driver_id==u.id and b.status in ('CONFIRMED','ACTIVE','COMPLETED'):
         d.update(address=s.address,access=s.access)
         if b.status in ('CONFIRMED','ACTIVE'):
@@ -88,10 +103,11 @@ def insert_listing(db,u,body):
     db.add(s);db.flush();audit(db,u.id,'space.submitted',s.id)
     return s
 @router.get('/spaces')
-def spaces(db:DB,u:CurrentUser):
+def spaces(db:DB,u:CurrentUser,response:Response,limit:PageLimit=None,offset:PageOffset=0):
     require(u,'owner','manager','admin')
     q=select(Space)
     if 'admin' not in roles(u):q=q.where(Space.owner_id==u.id)
+    q=page_query(db,q.order_by(Space.name,Space.id),response,limit,offset)
     return [space_view(s,True) for s in db.scalars(q)]
 @router.post('/spaces',status_code=201)
 def create_space(body:Listing,db:DB,u:CurrentUser):
@@ -131,14 +147,29 @@ def blackout(id:str,body:Window,db:DB,u:CurrentUser):
     if conflict(db,id,body.start,body.end):fail(409,'Existing reservation conflicts with this closure.')
     s.blackouts=[*s.blackouts,{'start':body.start.isoformat(),'end':body.end.isoformat()}];audit(db,u.id,'space.blackout',id);db.commit();return space_view(s,True)
 @router.get('/search')
-def search(db:DB,area:str,start:datetime,end:datetime,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),sort:str='recommended'):
-    cfg=read_marketplace_config(db);validate_time(start,end,cfg)
+def search(db:DB,response:Response,area:str,start:datetime,end:datetime,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),sort:str='recommended',limit:PageLimit=None,offset:PageOffset=0):
+    validate_page(limit,offset)
+    cfg=read_marketplace_config(db);now=utc_now();validate_time(start,end,cfg,now)
     if area not in AREAS:fail(422,'Choose a Bengaluru pilot locality.')
     la,lo=AREAS[area];out=[]
-    for s in db.scalars(select(Space).where(Space.status=='LIVE',Space.vehicle==vehicle)):
+    low_lat,high_lat,low_lon,high_lon=search_bounds(la,lo,radius)
+    # Filter geography and conflicting intervals in SQL. A single aggregated
+    # rating per candidate owner includes reviews from all of that owner's bays.
+    candidates=select(Space.id,Space.owner_id).where(
+        Space.status=='LIVE',Space.vehicle==vehicle,
+        Space.lat.between(low_lat,high_lat),Space.lon.between(low_lon,high_lon),
+        ~exists(select(Booking.id).where(*blocking_booking_conditions(Space.id,start,end,now)))
+    ).cte('search_candidates')
+    ratings=(select(Space.owner_id,func.avg(Booking.rating).label('rating'))
+             .join(Booking,Booking.space_id==Space.id)
+             .where(Booking.rating.is_not(None),Space.owner_id.in_(select(candidates.c.owner_id)))
+             .group_by(Space.owner_id).subquery())
+    query=(select(Space,ratings.c.rating)
+           .join(candidates,candidates.c.id==Space.id)
+           .outerjoin(ratings,ratings.c.owner_id==Space.owner_id))
+    for s,rating in db.execute(query):
         d=distance(la,lo,s.lat,s.lon)
-        if d>radius or not live(s) or not within(s,start,end) or conflict(db,s.id,start,end):continue
-        rating=db.scalar(select(func.avg(Booking.rating)).join(Space,Booking.space_id==Space.id).where(Space.owner_id==s.owner_id,Booking.rating!=None))
+        if d>radius or not live(s) or not within(s,start,end):continue
         # PostgreSQL AVG returns Decimal for integer ratings; SQLite returns float.
         rating_value=float(rating) if rating is not None else cfg.default_rating_tenths/10
         out.append({**space_view(s),'distance':round(d,3),'rating':round(rating_value,1),'new_owner':rating is None,'gross':pricing(s.rate,(end-start).total_seconds(),cfg.commission_bps)['gross']})
@@ -147,7 +178,8 @@ def search(db:DB,area:str,start:datetime,end:datetime,vehicle:str='Car',radius:f
         x['components']=[cfg.distance_weight/100*(1-x['distance']/radius),cfg.price_weight/100*(1-x['rate']/maxprice),cfg.rating_weight/100*x['rating']/5,cfg.verified_weight/100]
         x['score']=round(sum(x['components']),4)
     key={'price':lambda x:x['rate'],'distance':lambda x:x['distance'],'rating':lambda x:-x['rating']}.get(sort,lambda x:-x['score'])
-    return sorted(out,key=lambda x:(key(x),x['distance'],x['rate'],x['id']))
+    rows=sorted(out,key=lambda x:(key(x),x['distance'],x['rate'],x['id']))
+    return page_results(rows,response,limit,offset)
 class VehicleInput(Strict):
     label:str=Field(min_length=2,max_length=80)
     category:Literal['Car','SUV','Two-wheeler']
@@ -205,9 +237,15 @@ def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
         audit(db,u.id,'payment.'+x.payment,x.id)
     db.commit();return [booking_view(db,x,u,request.app.state.settings.jwt_secret) for x in group]
 @router.get('/bookings')
-def bookings(db:DB,u:CurrentUser,request:Request):
+def bookings(db:DB,u:CurrentUser,request:Request,response:Response,limit:PageLimit=None,offset:PageOffset=0):
+    validate_page(limit,offset)
     cleanup(db);db.commit()
-    return [booking_view(db,b,u,request.app.state.settings.jwt_secret) for b in db.scalars(select(Booking).order_by(Booking.created_at.desc())) if own(db,u,b)]
+    query=(select(Booking,Space,Vehicle).join(Space,Space.id==Booking.space_id)
+           .join(Vehicle,Vehicle.id==Booking.vehicle_id).where(booking_scope(u))
+           .order_by(Booking.created_at.desc(),Booking.id.desc()))
+    query=page_query(db,query,response,limit,offset)
+    return [booking_view(db,b,u,request.app.state.settings.jwt_secret,space,vehicle)
+            for b,space,vehicle in db.execute(query)]
 @router.post('/bookings/{id}/cancel')
 def cancel(id:str,db:DB,u:CurrentUser,request:Request):
     b=get_booking(db,u,id)
@@ -258,22 +296,34 @@ class Issue(Strict):reason:str=Field(min_length=5,max_length=500)
 def dispute(id:str,body:Issue,db:DB,u:CurrentUser):
     b=get_booking(db,u,id);d=Dispute(booking_id=id,actor_id=u.id,reason=body.reason);db.add(d);db.flush();audit(db,u.id,'dispute.opened',d.id);db.commit();return {'id':d.id}
 @router.get('/disputes')
-def disputes(db:DB,u:CurrentUser):
-    return [model(d,'id booking_id reason status resolution') for d in db.scalars(select(Dispute)) if own(db,u,db.get(Booking,d.booking_id))]
+def disputes(db:DB,u:CurrentUser,response:Response,limit:PageLimit=None,offset:PageOffset=0):
+    query=select(Dispute).join(Booking,Booking.id==Dispute.booking_id).where(booking_scope(u)).order_by(Dispute.id)
+    query=page_query(db,query,response,limit,offset)
+    return [model(d,'id booking_id reason status resolution') for d in db.scalars(query)]
 @router.post('/admin/disputes/{id}/resolve')
 def resolve(id:str,body:Issue,db:DB,u:AdminUser):
     d=db.get(Dispute,id)
     if not d:fail(404,'Dispute not found.')
     d.status='RESOLVED';d.resolution=body.reason;audit(db,u.id,'dispute.resolved',id);db.commit();return model(d,'id status resolution')
-def report(db,u):
+def report(db,u,response=None,limit=None,offset=0):
     require(u,'owner','manager','admin')
     q=select(Ledger).join(Booking).join(Space)
     sq=select(Space)
     if 'admin' not in roles(u):q=q.where(Space.owner_id==u.id);sq=sq.where(Space.owner_id==u.id)
+    validate_page(limit,offset)
+    totals=db.execute(q.with_only_columns(
+        func.count(Ledger.id),func.coalesce(func.sum(Ledger.gross),0),
+        func.coalesce(func.sum(Ledger.commission),0),func.coalesce(func.sum(Ledger.payout),0)
+    )).one()
+    q=q.order_by(Ledger.time.desc(),Ledger.id.desc())
+    if limit is not None:
+        page_headers(response,totals[0],limit,offset)
+        q=q.limit(limit).offset(offset)
     entries=list(db.scalars(q));ss=list(db.scalars(sq))
-    return {'spaces':len(ss),'live':sum(live(s) for s in ss),'pending':sum(s.status in ('SUBMITTED','VERIFY_FIRST','MODIFY_LISTING') for s in ss),'gross':sum(e.gross for e in entries),'commission':sum(e.commission for e in entries),'payout':sum(e.payout for e in entries),'entries':[model(e,'booking_id kind gross commission payout time') for e in entries]}
+    return {'spaces':len(ss),'live':sum(live(s) for s in ss),'pending':sum(s.status in ('SUBMITTED','VERIFY_FIRST','MODIFY_LISTING') for s in ss),'gross':totals[1],'commission':totals[2],'payout':totals[3],'entries':[model(e,'booking_id kind gross commission payout time') for e in entries]}
 @router.get('/reports/earnings')
-def earnings(db:DB,u:CurrentUser):return report(db,u)
+def earnings(db:DB,u:CurrentUser,response:Response,limit:PageLimit=None,offset:PageOffset=0):
+    return report(db,u,response,limit,offset)
 def pdf(title,lines):
     buf=io.BytesIO();c=canvas.Canvas(buf);c.setFont('Helvetica-Bold',18);c.drawString(40,800,title);c.setFont('Helvetica',11);y=770
     for line in lines:
