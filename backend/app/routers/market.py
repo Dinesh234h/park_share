@@ -139,7 +139,9 @@ def search(db:DB,area:str,start:datetime,end:datetime,vehicle:str='Car',radius:f
         d=distance(la,lo,s.lat,s.lon)
         if d>radius or not live(s) or not within(s,start,end) or conflict(db,s.id,start,end):continue
         rating=db.scalar(select(func.avg(Booking.rating)).join(Space,Booking.space_id==Space.id).where(Space.owner_id==s.owner_id,Booking.rating!=None))
-        out.append({**space_view(s),'distance':round(d,3),'rating':round(rating or cfg.default_rating_tenths/10,1),'new_owner':rating is None,'gross':pricing(s.rate,(end-start).total_seconds(),cfg.commission_bps)['gross']})
+        # PostgreSQL AVG returns Decimal for integer ratings; SQLite returns float.
+        rating_value=float(rating) if rating is not None else cfg.default_rating_tenths/10
+        out.append({**space_view(s),'distance':round(d,3),'rating':round(rating_value,1),'new_owner':rating is None,'gross':pricing(s.rate,(end-start).total_seconds(),cfg.commission_bps)['gross']})
     maxprice=max([x['rate'] for x in out],default=1)
     for x in out:
         x['components']=[cfg.distance_weight/100*(1-x['distance']/radius),cfg.price_weight/100*(1-x['rate']/maxprice),cfg.rating_weight/100*x['rating']/5,cfg.verified_weight/100]
