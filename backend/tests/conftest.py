@@ -7,16 +7,23 @@ from app.main import create_app
 from app.services.accounts import create_user
 
 @pytest.fixture
-def client(tmp_path):
+def database_url(tmp_path):
     url=os.getenv("PARKSHARE_TEST_POSTGRES_URL")
     if url:
         from sqlalchemy.engine import make_url
         if not (make_url(url).database or "").endswith("_test"):
             pytest.fail("PostgreSQL test database name must end with _test")
         engine,_=make_database(url)
-        Base.metadata.drop_all(engine)
+        with engine.begin() as connection:
+            Base.metadata.drop_all(connection)
+            connection.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
         engine.dispose()
-    app = create_app(Settings(database_url=url or f"sqlite:///{tmp_path / 'test.db'}", jwt_secret="testing-secret-" * 4, login_attempts=3))
+    return url or f"sqlite:///{tmp_path / 'test.db'}"
+
+
+@pytest.fixture
+def client(database_url):
+    app = create_app(Settings(database_url=database_url, jwt_secret="testing-secret-" * 4, login_attempts=3))
     with TestClient(app) as c:
         yield c
 
