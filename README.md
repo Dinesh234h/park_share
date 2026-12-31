@@ -1,5 +1,24 @@
 # ParkShare — interactive Bengaluru pilot prototype
 
+## Run the isolated Docker demo
+
+Install Docker Desktop with Linux containers and open a terminal in the extracted project root. Run:
+
+```sh
+docker compose -f compose.demo.yml up --build --wait
+```
+
+Open http://127.0.0.1:8000 and choose **Owner → Analytics**. The first build downloads dependencies. If port 8000 is occupied, set `$env:PARKSHARE_PORT="8080"` in PowerShell before starting and open http://127.0.0.1:8080. Check status with `docker compose -f compose.demo.yml ps` and startup logs with `docker compose -f compose.demo.yml logs --tail 80 app`.
+
+Stop with `docker compose -f compose.demo.yml down`. Repeat the start command to resume. Named volumes preserve the demo database and generated signing key. The original SQLite and development PostgreSQL installations stay separate. Use synthetic data only. This local stack has public demo credentials and simulated payments. Keep it on loopback.
+
+### Deployment handoff
+
+GitHub Actions builds and smoke-tests the container on a disposable PostgreSQL instance, including app recreation. After a successful main container job, download the image artifact within seven days, unzip it and run `docker load -i parkshare.tar.gz` on a Linux AMD64 Docker host. Use only commits with passing database and container jobs. The resulting image is tagged `parkshare-demo:local`.
+
+For a private staging deployment, run the image's default command on a managed container host with a dedicated PostgreSQL database, an explicit strong JWT_SECRET, PARKSHARE_ENV=production, PARKSHARE_DEMO_ENABLED=false and PARKSHARE_COOKIE_SECURE=true. Configure secrets on the host. Use HTTPS, the assigned PORT (default 8000), and /api/health. Enable btree_gist on PostgreSQL and back up data before rollout. Start one instance for migrations and the embedded worker. The default command skips demo seeding. Verify registration and sign-in over HTTPS. Retain the previous image and a tested backup for rollback. Production payment collection remains disabled. No hosting service is provisioned by this workflow.
+
+
 ParkShare connects fictional parking hosts with drivers. This is an engineering mini-project implementation, **not a public marketplace, production-hardened deployment, or real payment system**.
 
 ## Quick start (Windows 10/11)

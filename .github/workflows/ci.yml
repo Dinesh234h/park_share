@@ -1,5 +1,7 @@
 name: ParkShare checks
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -25,3 +27,30 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
       - run: cd frontend && npm ci && npm run build
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated PostgreSQL and app
+        run: docker compose -f compose.demo.yml up --build --wait --wait-timeout 150
+      - name: Verify demo and restart
+        run: |
+          python3 e2e/container_smoke.py
+          docker compose -f compose.demo.yml up --force-recreate --wait --wait-timeout 150 --no-deps app
+          python3 e2e/container_smoke.py
+      - name: Container diagnostics
+        if: failure()
+        run: docker compose -f compose.demo.yml logs --tail 80
+      - name: Remove disposable CI stack
+        if: always()
+        run: docker compose -f compose.demo.yml down -v
+      - name: Save release candidate on main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker save parkshare-demo:local | gzip > parkshare.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: parkshare-image-${{ github.sha }}
+          path: parkshare.tar.gz
+          retention-days: 7
