@@ -149,7 +149,7 @@ def pricing_hint(available, reserved):
     return 10 if utilisation >= .70 else -10 if utilisation < .30 else 0
 
 
-def report(db, owner_id, now):
+def report(db, owner_id, now, *, context_hour=None):
     today = now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
     first = today - timedelta(days=HISTORY_DAYS)
     future = today + timedelta(days=1)
@@ -159,6 +159,9 @@ def report(db, owner_id, now):
         query = query.where(Space.owner_id == owner_id)
     spaces = {s.id: s for s in db.scalars(query)
               if trust(s.identity, s.permission, s.permission_expiry, s.access, now=now) == "LIVE"}
+    public_context = context_hour is not None
+    if public_context and (len(spaces) < 10 or len({s.owner_id for s in spaces.values()}) < 3):
+        return None
     records = []
     if spaces:
         # Join ownership in SQL, then filter to the currently trusted cohort.
@@ -173,12 +176,16 @@ def report(db, owner_id, now):
     active = sum(n > 0 for n in daily)
     observed_starts = sum(starts)
     synthetic = not (spaces and active >= 28 and any(daily[:7]) and any(daily[-7:]))
+    if synthetic and public_context:
+        return None
     if synthetic:
         starts, reserved = synthetic_history(first)
     forecast_starts, forecast_reserved, start_metrics, reserved_metrics = fit_hourly(
         first, tuple(starts), tuple(reserved), future)
     values = []
     for i, (predicted_starts, predicted_reserved) in enumerate(zip(forecast_starts, forecast_reserved)):
+        if public_context and i != context_hour:
+            continue
         stamp = future + timedelta(hours=i)
         if synthetic:
             capacity, committed = DEMO_CAPACITY, None
@@ -186,6 +193,8 @@ def report(db, owner_id, now):
             finish = stamp + timedelta(hours=1)
             open_ids = {s.id for s in spaces.values()
                         if s.permission_expiry >= finish and within(s, stamp, finish)}
+            if public_context and (len(open_ids) < 10 or len({spaces[k].owner_id for k in open_ids}) < 3):
+                return None
             capacity = len(open_ids)
             committed = len(open_ids.intersection(known[i]))
         busy = min(capacity, max(0, committed or 0, float(predicted_reserved)))

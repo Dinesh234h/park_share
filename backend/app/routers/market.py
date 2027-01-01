@@ -10,6 +10,7 @@ from app.database import DB,utc_now
 from app.models import User,AuditLog,Space,Booking,Ledger,Vehicle,Dispute,GuardAssignment,GatewayOrder
 from app.models.market import uid
 from app.services.accounts import audit
+from app.services import recommendations
 from app.services.configuration import read_marketplace_config
 from app.services.market import *
 import hashlib,hmac,io,os
@@ -157,7 +158,27 @@ def blackout(id:str,body:Window,db:DB,u:CurrentUser):
 @router.get('/search')
 def search(db:DB,response:Response,start:datetime,end:datetime,area:str|None=None,lat:float|None=None,lon:float|None=None,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),sort:str='recommended',limit:PageLimit=None,offset:PageOffset=0):
     validate_page(limit,offset)
-    cfg=read_marketplace_config(db);now=utc_now();validate_time(start,end,cfg,now)
+    rows = search_candidates(db, start, end, area, lat, lon, vehicle, radius, sort, utc_now())
+    return page_results(rows,response,limit,offset)
+
+
+@router.get('/recommendations')
+def recommended_spaces(db:DB,u:CurrentUser,response:Response,start:datetime,end:datetime,area:str|None=None,lat:float|None=None,lon:float|None=None,vehicle:str='Car',radius:float=Query(1,gt=0,le=20),priority:recommendations.Priority='balanced',limit:PageLimit=None,offset:PageOffset=0):
+    require(u, 'driver')
+    validate_page(limit, offset)
+    response.headers['Cache-Control'] = 'private, no-store'
+    now = utc_now()
+    rows = search_candidates(db, start, end, area, lat, lon, vehicle, radius,
+                             'recommended', now, exclude_owner=u.id)
+    trips = recommendations.recent_trips(db, u.id, vehicle, now)
+    ranked = recommendations.rank(rows, trips, priority, radius)
+    outlook = recommendations.city_outlook(db, start, now) if rows else None
+    return dict(results=page_results(ranked, response, limit, offset),
+                history_count=len(trips), priority=priority, city_availability=outlook)
+
+
+def search_candidates(db, start, end, area, lat, lon, vehicle, radius, sort, now, exclude_owner=None):
+    cfg=read_marketplace_config(db);validate_time(start,end,cfg,now)
     if lat is not None or lon is not None:
         if area is not None or not pilot_coordinates(lat,lon):fail(422,'Choose either a locality or both coordinates within the Bengaluru pilot region.')
         la,lo=lat,lon
@@ -173,7 +194,10 @@ def search(db:DB,response:Response,start:datetime,end:datetime,area:str|None=Non
         Space.lat.between(low_lat-PUBLIC_GRID_HALF,high_lat+PUBLIC_GRID_HALF),
         Space.lon.between(low_lon-PUBLIC_GRID_HALF,high_lon+PUBLIC_GRID_HALF),
         ~exists(select(Booking.id).where(*blocking_booking_conditions(Space.id,start,end,now)))
-    ).cte('search_candidates')
+    )
+    if exclude_owner is not None:
+        candidates = candidates.where(Space.owner_id != exclude_owner)
+    candidates = candidates.cte('search_candidates')
     ratings=(select(Space.owner_id,func.avg(Booking.rating).label('rating'))
              .join(Booking,Booking.space_id==Space.id)
              .where(Booking.rating.is_not(None),Space.owner_id.in_(select(candidates.c.owner_id)))
@@ -193,7 +217,8 @@ def search(db:DB,response:Response,start:datetime,end:datetime,area:str|None=Non
         x['score']=round(sum(x['components']),4)
     key={'price':lambda x:x['rate'],'distance':lambda x:x['distance'],'rating':lambda x:-x['rating']}.get(sort,lambda x:-x['score'])
     rows=sorted(out,key=lambda x:(key(x),x['distance'],x['rate'],x['id']))
-    return page_results(rows,response,limit,offset)
+    return rows
+
 class VehicleInput(Strict):
     label:str=Field(min_length=2,max_length=80)
     category:Literal['Car','SUV','Two-wheeler']
