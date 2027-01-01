@@ -11,7 +11,7 @@ from app.core.dependencies import AdminUser
 from app.services.maintenance import MaintenanceWorker
 from app.core.rate_limit import LoginLimiter
 from app.database import make_database, DB
-from app.routers import admin, auth, users, market, payments
+from app.routers import admin, auth, users, market, payments, notifications
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -22,6 +22,8 @@ def create_app(settings=None):
     settings = settings or Settings.load()
     engine, session_factory = make_database(settings.database_url)
 
+    session_factory.configure(info={"email_enabled": settings.smtp_enabled})
+
     @asynccontextmanager
     async def lifespan(app):
         worker = None
@@ -29,7 +31,7 @@ def create_app(settings=None):
             initialize_database(engine, session_factory)
             if settings.worker_enabled:
                 worker = MaintenanceWorker(
-                    session_factory, settings.worker_interval_seconds, settings.worker_batch_size
+                    session_factory, settings.worker_interval_seconds, settings.worker_batch_size, settings=settings
                 )
                 app.state.maintenance_worker = worker
                 worker.start()
@@ -83,7 +85,7 @@ def create_app(settings=None):
         worker = app.state.maintenance_worker
         return worker.snapshot() if worker is not None else {"status": "disabled"}
 
-    for router in (auth.router, users.router, admin.router, market.router, payments.router):
+    for router in (auth.router, users.router, admin.router, market.router, payments.router, notifications.router):
         app.include_router(router, prefix="/api")
         app.include_router(router, prefix="/api/v1")
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"

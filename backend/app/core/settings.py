@@ -41,6 +41,13 @@ class Settings:
     cookie_secure: bool = False
     session_days: int = 7
     session_idle_minutes: int = 1440
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_sender: str = ""
+    smtp_username: str = field(default="", repr=False)
+    smtp_password: str = field(default="", repr=False)
+    smtp_recipients: tuple[str, ...] = field(default=(), repr=False)
     payment_mode: str = "local_demo"
     razorpay_key_id: str = ""
     razorpay_key_secret: str = field(default="", repr=False)
@@ -55,6 +62,11 @@ class Settings:
         return self.demo_enabled and not self.is_production
 
     def __post_init__(self):
+        if self.smtp_enabled:
+            if not (self.smtp_host and self.smtp_sender and self.smtp_recipients and 1 <= self.smtp_port <= 65535):
+                raise ValueError("Set SMTP host, port, sender and allowed recipients.")
+            if bool(self.smtp_username) != bool(self.smtp_password):
+                raise ValueError("Configure both SMTP username and password or neither.")
         if len(self.jwt_secret) < 32:
             raise ValueError("JWT_SECRET must be at least 32 characters.")
         if min(self.jwt_minutes, self.login_attempts, self.login_window_seconds) <= 0:
@@ -120,6 +132,14 @@ class Settings:
             cookie_secure=boolean("PARKSHARE_COOKIE_SECURE","true" if production else "false"),
             session_days=int(values.get("PARKSHARE_SESSION_DAYS") or 7),
             session_idle_minutes=int(values.get("PARKSHARE_SESSION_IDLE_MINUTES") or 1440),
+            smtp_enabled=boolean("PARKSHARE_SMTP_ENABLED", "false"),
+            smtp_host=(values.get("SMTP_HOST") or "").strip(),
+            smtp_port=int(values.get("SMTP_PORT") or 587),
+            smtp_sender=(values.get("SMTP_SENDER") or "").strip(),
+            smtp_username=values.get("SMTP_USERNAME") or "",
+            smtp_password=values.get("SMTP_PASSWORD") or "",
+            smtp_recipients=tuple(x.strip().casefold() for x in
+                                  (values.get("SMTP_ALLOWED_RECIPIENTS") or "").split(",") if x.strip()),
             payment_mode=(values.get("PARKSHARE_PAYMENT_MODE") or "local_demo").strip(),
             razorpay_key_id=(values.get("RAZORPAY_KEY_ID") or "").strip(),
             razorpay_key_secret=(values.get("RAZORPAY_KEY_SECRET") or "").strip(),

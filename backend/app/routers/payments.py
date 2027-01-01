@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.dependencies import CurrentUser, AdminUser
 from app.database import DB, utc_now
+from app.services.notifications import confirmed, notify
 from app.models import Booking, GatewayOrder, Ledger
 from app.routers.market import Strict, booking_view, require
 from app.services.accounts import audit
@@ -68,6 +69,10 @@ def response_state(record, rows, user, db, settings):
 
 
 def update_record(db, record, status, reason="", actor=None):
+    if status in ("REVIEW_REQUIRED", "REFUNDED_UNFULFILLED") and record.status != status:
+        booking = db.get(Booking, record.booking_id)
+        title = "Test refund confirmed" if status == "REFUNDED_UNFULFILLED" else "Test payment under review"
+        notify(db, booking, booking.driver_id, status.lower(), title, reason)
     record.status = status
     record.reason = reason
     record.updated_at = utc_now()
@@ -167,6 +172,7 @@ def apply_capture(db, record, payment_id, refunded, actor=None):
             record.reason = "Provider refund observed; manual ledger reconciliation required."
             record.updated_at = utc_now()
             audit(db, actor, "gateway.fulfilled_refund_review", record.group_id)
+            notify(db, b, b.driver_id, "refund_review", "Test refund under review", record.reason)
         db.commit()
         return record, rows
     if record.status in ("REVIEW_REQUIRED", "REFUNDED_UNFULFILLED"):
@@ -184,6 +190,7 @@ def apply_capture(db, record, payment_id, refunded, actor=None):
         for x in rows:
             x.status = "CONFIRMED"
             x.payment = "CAPTURED"
+            confirmed(db, x, space)
             db.add(Ledger(booking_id=x.id, kind="CAPTURE", gross=x.gross, commission=x.commission, payout=x.payout))
             audit(db, actor, "payment.CAPTURED", x.id)
         update_record(db, record, "CAPTURED", actor=actor)

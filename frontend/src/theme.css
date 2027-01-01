@@ -403,3 +403,22 @@ table{font-variant-numeric:tabular-nums}th{color:var(--muted);background:var(--s
 .match-explanation small{display:block;line-height:1.5;margin-top:6px}
 .match-explanation ul{padding-left:17px;margin:8px 0;color:var(--ink);font-size:12px;line-height:1.55}
 @media(max-width:520px){.match-panel{padding:14px}.match-switch button{width:100%}.match-priorities button{font-size:12px;padding:8px 10px}}
+
+/* Account-scoped booking inbox */
+.inbox-bell{display:inline-flex;position:relative;align-items:center;justify-content:center;background:var(--surface-soft);color:var(--green);border:1px solid var(--line);width:40px;height:40px;border-radius:12px}
+.inbox-bell>span{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;padding:0 4px;border-radius:20px;display:grid;place-items:center;background:var(--primary);color:var(--primary-ink);font-size:11px;font-weight:800;box-shadow:0 0 0 2px var(--surface)}
+.inbox{display:grid;gap:14px;min-width:0}
+.inbox-tools,.inbox-tools>div:last-child{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.inbox-tools{justify-content:space-between;margin-bottom:8px}
+.inbox-tools p{margin-top:5px}
+.inbox-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;padding:20px}
+.inbox-item.unread{border-left:4px solid var(--chart);background:linear-gradient(110deg,var(--surface-soft),var(--surface))}
+.inbox-item h2{font-size:17px;display:flex;align-items:center;gap:9px}
+.inbox-dot{width:8px;height:8px;border-radius:50%;background:var(--chart)}
+.inbox-item p{overflow-wrap:anywhere;font-size:14px;line-height:1.55;margin:6px 0}
+.inbox-item time{font-size:12px;color:var(--muted)}
+.inbox-item button,.inbox-tools button{min-height:38px;font-size:13px;padding:9px 13px}
+.inbox-symbol{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:var(--warn-bg);color:var(--warn)}
+.inbox-symbol.positive{background:var(--good-bg);color:var(--good)}
+.inbox-symbol.reminder{color:var(--accent);background:var(--surface-soft)}
+@media(max-width:640px){.inbox-item{grid-template-columns:auto minmax(0,1fr);padding:15px;gap:10px;align-items:start}.inbox-item button{grid-column:2;justify-self:start}.inbox-bell{width:36px;height:36px}.market-top-actions{row-gap:10px}}

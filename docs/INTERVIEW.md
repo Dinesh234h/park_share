@@ -12,7 +12,7 @@ Follow this with one change you personally made, a test you ran and one limitati
 | --- | --- | --- |
 | 0–1 min | Open Find parking, personalize results and compare Balanced with Lower cost | Explain the [history weight and cold start](RECOMMENDATIONS.md). Public pins are rounded to protect private addresses. |
 | 1–2 min | Quote, hold and simulate payment | A quote leaves the bay available. A hold temporarily reserves it. |
-| 2–3 min | Open the receipt and entry pass | Money is stored in paise. A QR image alone cannot authorize entry. |
+| 2–3 min | Check the notification bell, receipt and entry pass | Explain how the [transactional outbox](NOTIFICATIONS.md) records a confirmation with its payment and handles email retries. |
 | 3–4 min | Switch to Owner and open Analytics | Explain how a confirmed reservation can coexist with zero current occupancy. |
 | 4–5 min | Expand the synthetic forecast example and open a passing CI run | Explain the hourly Random Forest vs seasonal benchmark, chronological holdout and what the automated checks prove. |
 
