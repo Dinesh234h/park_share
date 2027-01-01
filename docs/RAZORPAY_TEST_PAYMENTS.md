@@ -7,7 +7,9 @@ Keep `PARKSHARE_PAYMENT_MODE=local_demo` (the default), run START_WINDOWS.bat, l
 ## Optional: connect a Razorpay Test Mode account
 
 1. Create or sign in to your own Razorpay dashboard at https://dashboard.razorpay.com/. Select **Test Mode**, not Live Mode. Generate test API credentials (key ID starts with `rzp_test_`).
-2. In the project root, copy `.env.example` to `.env` if it does not already exist. Edit the existing file without replacing unrelated settings. Set:
+2. **Windows shortcut:** First run `START_WINDOWS.bat` once to install the dependencies, then stop the server using Ctrl+C. Double-click `SETUP_RAZORPAY_TEST.bat`. Paste the test key ID and then the test key secret at the hidden prompt. Press Enter after each. The script preserves unrelated local settings, generates a separate webhook secret if needed and rejects live keys. It writes only to the Git-ignored local `.env` file. Avoid storing credentials in a cloud-synced Desktop/OneDrive folder; use a local project folder outside cloud sync.
+
+   **Manual alternative:** In the project root, copy `.env.example` to `.env` if it does not already exist. Edit the existing file without replacing unrelated settings. Set:
 
    ```dotenv
    PARKSHARE_PAYMENT_MODE=razorpay_test
@@ -16,12 +18,13 @@ Keep `PARKSHARE_PAYMENT_MODE=local_demo` (the default), run START_WINDOWS.bat, l
    RAZORPAY_WEBHOOK_SECRET=YOUR_SEPARATE_RANDOM_WEBHOOK_SECRET
    ```
 
-   Generate the webhook secret locally (for example, `python -c "import secrets; print(secrets.token_urlsafe(32))"`). Do not share these values in chat, paste them into frontend source, or commit `.env`. The key ID alone is returned to Checkout. The server refuses live key IDs and refuses use of Razorpay test mode in a production environment. Test-mode credentials are required even if you only use callback verification.
+   If configuring manually, generate the webhook secret locally (for example, `python -c "import secrets; print(secrets.token_urlsafe(32))"`). Do not share these values in chat, paste them into frontend source, or commit `.env`. The key ID alone is returned to Checkout. The server refuses live key IDs and refuses use of Razorpay test mode in a production environment. Test-mode credentials are required even if you only use callback verification.
 
-3. Check that Test Mode payment capture is configured to capture successful payments. Stop and restart ParkShare using START_WINDOWS.bat or the existing Python launch procedure. Migration 0005 creates `gateway_orders` automatically without rewriting existing booking or ledger rows.
+3. The setup shortcut validates the configuration format, not the provider account. Check that Test Mode payment capture is configured to capture successful payments. Stop and restart ParkShare using START_WINDOWS.bat or the existing Python launch procedure. Migration 0005 creates `gateway_orders` automatically without rewriting existing booking or ledger rows.
 4. Sign in as a driver, find a future parking slot and select **Reserve → Calculate server quote → Acquire hold & continue → Pay with Razorpay (test)**. The server calculates the total in integer paise and creates one non-partial INR order for the full hold group. Use only [Razorpay's test payment details](https://razorpay.com/docs/payments/payment-gateway/test-mode/) (no real card or UPI details). Close or simulate failure to test recovery; an open hold remains until cancelled or expired. Verify the booking shows CAPTURED/CONFIRMED and the access pass appears only after provider capture.
 5. Check the Razorpay Test Mode dashboard to confirm the order and payment IDs, exact amount and captured state. In ParkShare, **Bookings → Check payment status** recovers a lost browser callback by querying the stored order and payment. Admin **Audit trail → Razorpay test orders** lists recent orders, Review exceptions, and Reconcile actions.
-6. For a webhook demonstration, run the test app at an approved publicly reachable HTTPS test URL (not localhost; avoid exposing unrelated demo/admin endpoints). In Razorpay's Test Mode webhook settings configure `https://YOUR-TEST-HOST/api/payments/webhook` with the same separate webhook secret. Subscribe to `payment.captured`. Callback and poll recovery work without a webhook. Do not deploy the insecure demo publicly merely to test webhooks; use the mocked integration test until a hardened test environment exists.
+6. To return to local simulation, change only `PARKSHARE_PAYMENT_MODE=local_demo` in the local `.env` and restart. Existing provider orders stay recorded; never switch a provider hold to simulated payment.
+7. For a webhook demonstration, run the test app at an approved publicly reachable HTTPS test URL (not localhost; avoid exposing unrelated demo/admin endpoints). In Razorpay's Test Mode webhook settings configure `https://YOUR-TEST-HOST/api/payments/webhook` with the same separate webhook secret. Subscribe to `payment.captured`. Callback and poll recovery work without a webhook. Do not deploy the insecure demo publicly merely to test webhooks; use the mocked integration test until a hardened test environment exists.
 
 Official integration reference: [Standard Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps), [webhook validation](https://razorpay.com/docs/webhooks/validate-test).
 
