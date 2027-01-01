@@ -6,7 +6,7 @@ The redesign combines **Urban Mint** (default light), **Midnight Drive** (option
 - The sign-in route remains the default startup for the Windows demo. Click **Explore ParkShare** to visit the public introduction at `/#/welcome`.
 - Dashboard counters use returned data (not promotional statistics), charts use the existing analytics endpoint; animation is cosmetic. Reduced-motion preference disables decorative motion and animated counters.
 - Parking images are AI-generated, representative illustrations for covered and open bays, not photographs of specific listings. They use local WebP assets, captioned as illustrations. No external image host is required.
-- Optional OpenStreetMap tiles remain opt-in. Approximate parking pins and radius are distinct from actual private coordinates. No tiles are loaded in the offline HTML preview.
+- OpenStreetMap tiles load automatically for the visible parking map, with attribution and a retry control after errors. The map sends the viewed geographic area to the provider; approximate parking pins and radius are distinct from private coordinates. No tiles are loaded in the offline HTML preview. Revenue distribution uses the actual net ledger totals with green owner share and amber platform commission, labeled with amounts and percentages.
 - Both the production-format bundle and the offline preview are generated from the same source. The preview builder inlines WebP assets to make its HTML self-contained. The preview remains synthetic/local simulation, not a substitute for the backend or Razorpay Test Mode.
 
 ## Screenshots (fresh seeded development demo)

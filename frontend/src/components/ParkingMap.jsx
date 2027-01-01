@@ -19,13 +19,13 @@ const markerIcon=(text,style)=>{
 
 export default function ParkingMap({origin,radius,rows,onReserve,onPin,picking,draft}){
   const host=useRef(null),map=useRef(null),layer=useRef(null),tiles=useRef(null),callbacks=useRef({})
-  const [tileError,setTileError]=useState(false),[showTiles,setShowTiles]=useState(false)
+  const [tileStatus,setTileStatus]=useState('loading'),[tileRevision,setTileRevision]=useState(0)
   callbacks.current={onReserve,onPin,picking}
   useEffect(()=>{
     if(offlinePreview)return
     const m=L.map(host.current,{
       maxZoom:18,minZoom:9,maxBounds:[[12.60,77.15],[13.35,78.10]],scrollWheelZoom:false
-    }).setView(origin,12)
+    }).fitBounds(L.latLng(origin).toBounds(radius*2000),{padding:[24,24],maxZoom:15,animate:false})
     map.current=m
     layer.current=L.layerGroup().addTo(m)
     m.on('click',e=>{
@@ -37,17 +37,21 @@ export default function ParkingMap({origin,radius,rows,onReserve,onPin,picking,d
   },[])
   useEffect(()=>{
     const m=map.current
-    if(!m||!showTiles)return
+    if(!m)return
+    // Load only the visible street map, with normal browser caching and attribution.
+    // The marker/radius layer is independent of these third-party tiles.
+    setTileStatus('loading')
     const t=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-      maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>'
-    }).addTo(m)
-    tiles.current=t
+      maxZoom:18,keepBuffer:1,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>'
+    })
     let failed=false
-    t.on('tileerror',()=>{failed=true;setTileError(true)})
-    t.on('loading',()=>{failed=false})
-    t.on('load',()=>{if(!failed)setTileError(false)})
-    return ()=>{t.remove();tiles.current=null}
-  },[showTiles])
+    t.on('loading',()=>{failed=false;setTileStatus('loading')})
+    t.on('tileerror',()=>{failed=true;setTileStatus('error')})
+    t.on('load',()=>{if(!failed)setTileStatus('ready')})
+    t.addTo(m)
+    tiles.current=t
+    return ()=>{t.off();t.remove();tiles.current=null}
+  },[tileRevision])
   useEffect(()=>{
     if(!map.current)return
     const bounds=L.latLng(origin).toBounds(radius*2000)
@@ -88,11 +92,12 @@ export default function ParkingMap({origin,radius,rows,onReserve,onPin,picking,d
     {offlinePreview?<div className="map-canvas"><div className="map-park"/><div className="map-road r1"/><div className="map-road r2"/><div className="map-center">Illustrative area</div>{rows.slice(0,9).map((row,i)=><button key={row.id} className="map-marker" style={{left:(12+(i*23)%73)+'%',top:(14+(i*17)%66)+'%'}} onClick={()=>onReserve(row)}>{rupees(row.rate)}</button>)}</div>:<>
       <div className={'parking-map '+(picking?'picking':'')} ref={host} aria-label="Map of approximate parking locations"/>
       <div className="map-tools">
-        {!showTiles?<button className="secondary" type="button" onClick={()=>{setTileError(false);setShowTiles(true)}}>Load street map</button>:<button className="secondary" type="button" onClick={()=>{setShowTiles(false);setTileError(false)}}>Hide street map</button>}
+        {tileStatus==='error'&&<button className="secondary" type="button" onClick={()=>setTileRevision(v=>v+1)}>Retry street map</button>}
         <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Report a map issue</a>
       </div>
-      {!showTiles&&<p>Street tiles are optional and sent by OpenStreetMap for the viewed area.</p>}
-      {tileError&&<p role="status">Street tiles unavailable. Parking markers and the list still work.</p>}
+      <p>Street imagery loads from OpenStreetMap for the viewed area.</p>
+      {tileStatus==='loading'&&<p className="map-loading" role="status">Loading street map…</p>}
+      {tileStatus==='error'&&<p role="status">Street tiles unavailable. Parking markers and the list still work.</p>}
       {picking&&<p role="status">Click the map to set a destination, then press Search.</p>}
     </>}
     <p>{offlinePreview?'Illustrative offline locations only.':'Pins and distances use an approximately 1 km grid, not private addresses. Click a parking marker to choose a bay.'}</p>

@@ -1,9 +1,20 @@
 from playwright.sync_api import sync_playwright,expect
 import os
+import base64
 URL=os.getenv('PARKSHARE_URL','http://127.0.0.1:8000')
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':1440,'height':1000},accept_downloads=True)
+    # Intercept the external provider before discovery: no real tile traffic in CI.
+    tiles={'fail':True,'requests':0}
+    png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+    def tile_route(route):
+        tiles['requests']+=1
+        if tiles['fail']:
+            route.abort()
+        else:
+            route.fulfill(status=200,content_type='image/png',body=png)
+    page.route('https://tile.openstreetmap.org/**',tile_route)
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.goto(URL);expect(page.get_by_role('heading',name='Welcome back')).to_be_visible()
@@ -14,10 +25,15 @@ with sync_playwright() as p:
     expect(page.get_by_role('heading',name='3 available spaces')).to_be_visible(timeout=10000)
     page.screenshot(path='docs/previews/marketplace-discover.png',full_page=True)
     expect(page.locator('.parking-map .parking-price-pin')).to_have_count(1)
-    page.route('https://tile.openstreetmap.org/**',lambda r:r.abort())
-    page.get_by_role('button',name='Load street map').click()
     expect(page.get_by_text('Street tiles unavailable.',exact=False)).to_be_visible()
-    page.get_by_role('button',name='Hide street map').click()
+    assert tiles['requests']>0, 'street map must request tiles automatically'
+    expect(page.get_by_role('button',name='Load street map',exact=True)).to_have_count(0)
+    tiles['fail']=False
+    page.get_by_role('button',name='Retry street map').click()
+    page.wait_for_function("document.querySelector('.leaflet-tile-loaded') !== null")
+    expect(page.get_by_text('Street tiles unavailable.',exact=False)).to_have_count(0)
+    expect(page.get_by_role('button',name='Retry street map')).to_have_count(0)
+    expect(page.get_by_role('link',name='OpenStreetMap contributors')).to_be_visible()
     page.context.grant_permissions(['geolocation'])
     page.context.set_geolocation({'latitude':12.9784,'longitude':77.6408})
     page.get_by_role('button',name='Use my location').click()
@@ -50,6 +66,11 @@ with sync_playwright() as p:
     page.get_by_label('Switch demo account').select_option('owner')
     expect(page.get_by_role('heading',name='Welcome, Asha')).to_be_visible()
     page.get_by_role('link',name='Earnings',exact=True).click()
+    revenue=page.locator('.revenue-distribution')
+    expect(revenue.get_by_text('Owner share',exact=True)).to_be_visible()
+    expect(revenue.get_by_text('Platform commission',exact=True)).to_be_visible()
+    expect(revenue.locator('.earn-segment.owner')).to_be_visible()
+    expect(revenue.locator('.earn-segment.commission')).to_be_visible()
     with page.expect_download(timeout=10000) as statement:
         page.get_by_role('button',name='Statement PDF').click()
     with open(statement.value.path(),'rb') as document:
