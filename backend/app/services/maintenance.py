@@ -10,6 +10,8 @@ from app.database import utc_now
 from app.models import AuditLog, Booking
 from app.services.accounts import audit
 from app.services.market import lock_space
+from app.services.notifications import reminder_conditions, remind
+from app.services.delivery import MailWorker
 
 logger = logging.getLogger("uvicorn.error.parkshare.maintenance")
 OVERSTAY_EVENT = "booking.overstay_detected"
@@ -56,7 +58,7 @@ def run_once(factory, *, batch_size=100, stop_event=None, now=None):
     while stop_event is None or not stop_event.is_set():
         with factory() as db:
             postgres_timeouts(db)
-            query = (select(Booking.space_id).where(due_conditions(now))
+            query = (select(Booking.space_id).where(or_(due_conditions(now), reminder_conditions(now)))
                      .distinct().order_by(Booking.space_id).limit(batch_size))
             if after is not None:
                 query = query.where(Booking.space_id > after)
@@ -68,7 +70,8 @@ def run_once(factory, *, batch_size=100, stop_event=None, now=None):
                 return result
             with factory() as db:
                 postgres_timeouts(db)
-                if lock_space(db, bay_id) is None:
+                space = lock_space(db, bay_id)
+                if space is None:
                     continue
                 # Same lock order as booking/payment/access: bay, then bookings.
                 bookings = list(db.scalars(
@@ -93,6 +96,11 @@ def run_once(factory, *, batch_size=100, stop_event=None, now=None):
                         # The correlated NOT EXISTS is evaluated inside the lock.
                         audit(db, None, OVERSTAY_EVENT, booking.id)
                         changes.overstays_detected += 1
+                # Flush no-shows before evaluating reminders under the same bay lock.
+                db.flush()
+                for booking in db.scalars(select(Booking).where(
+                        Booking.space_id == bay_id, reminder_conditions(now)).with_for_update()):
+                    remind(db, booking, space, now)
                 db.commit()
                 for key, value in asdict(changes).items():
                     setattr(result, key, getattr(result, key) + value)
@@ -103,12 +111,14 @@ def run_once(factory, *, batch_size=100, stop_event=None, now=None):
 class MaintenanceWorker:
     """An interruptible OS thread, with bounded retry backoff and local health."""
 
-    def __init__(self, factory, interval_seconds=30, batch_size=100, cycle_runner=run_once):
+    def __init__(self, factory, interval_seconds=30, batch_size=100, cycle_runner=run_once, *, settings=None):
         self.factory = factory
         self.interval_seconds = interval_seconds
         self.batch_size = batch_size
         self.cycle_runner = cycle_runner
         self.stop_event = threading.Event()
+        self.mail = (MailWorker(factory, settings, self.stop_event)
+                     if settings and settings.smtp_enabled else None)
         self.lock = threading.Lock()
         self.thread = None
         self.running = False
@@ -148,6 +158,8 @@ class MaintenanceWorker:
             }
 
     def run_forever(self):
+        if self.mail:
+            self.mail.start()
         with self.lock:
             self.running = True
         logger.info("Parking maintenance started (interval=%ss, batch=%s)", self.interval_seconds, self.batch_size)
@@ -181,6 +193,9 @@ class MaintenanceWorker:
                 # Event.wait is interruptible, unlike a fixed sleep.
                 self.stop_event.wait(delay)
         finally:
+            self.stop_event.set()
+            if self.mail:
+                self.mail.join()
             with self.lock:
                 self.running = False
             logger.info("Parking maintenance stopped")

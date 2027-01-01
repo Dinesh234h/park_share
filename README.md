@@ -17,7 +17,7 @@ Both drivers may see the same search result. The API checks availability again w
 | Web | React, Vite, responsive CSS themes and motion, Leaflet, automatically loaded OpenStreetMap tiles and local QR decoding |
 | API | Python 3.12, FastAPI, SQLAlchemy, Argon2id and revocable sessions |
 | Storage | PostgreSQL 16 with Alembic migrations, SQLite for local evaluation |
-| Operations | Background maintenance, signed QR passes, OTP fallback and PDF receipts |
+| Operations | [In-app notifications, reminders and optional SMTP](docs/NOTIFICATIONS.md), background maintenance, signed QR passes, OTP fallback and PDF receipts |
 | Analytics / ML | Live occupancy, ledger totals, seven-day forecast and [hourly Random Forest demand/availability estimates](docs/FORECAST.md) with chronological holdout metrics |
 | Delivery | Docker Compose, GitHub Actions, pytest and Playwright |
 
@@ -26,7 +26,7 @@ Both drivers may see the same search result. The API checks availability again w
 ## Try it in three minutes
 
 1. Start the full app below. Choose **Driver → Find parking** and select **Personalize results**. Compare Balanced, Lower cost and Closer first. Expand **Why this result?** to see [how ranking works](docs/RECOMMENDATIONS.md), then calculate a quote for an available bay.
-2. Acquire a hold, simulate payment and open **Bookings** to view the receipt and entry pass.
+2. Acquire a hold, simulate payment, check the **notification bell** and open **Bookings** to view the receipt and entry pass.
 3. Switch to **Owner → Analytics**. Compare occupancy with booking starts. Explore the hourly demand forecast, day/hour controls and model evaluation, then expand the original daily forecast if offered. A fresh demo clearly labels generated example data. The standalone HTML preview covers only a subset of these flows.
 
 ## Run the isolated Docker demo
@@ -120,7 +120,7 @@ python -m alembic history
 python -m alembic check
 ```
 
-To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes. Revision 0005 adds the gateway order/reconciliation table; downgrade refuses to discard stored gateway orders. Revision 0006 adds revocable authentication sessions and hashed refresh history.
+To develop the next schema change, modify the ORM models and run `python -m alembic revision --autogenerate -m "describe change"` against a disposable database already at head. Review the generated revision, including its PostgreSQL-specific constraints and SQLite batch operations, and verify upgrade and downgrade on disposable databases before committing. Migration 0002 maintains PostgreSQL exclusion and partial unique constraints explicitly. Revisions 0003 and 0004 add query and maintenance indexes. Revision 0005 adds the gateway order/reconciliation table; downgrade refuses to discard stored gateway orders. Revision 0006 adds revocable authentication sessions and hashed refresh history. Revision 0007 adds the notification inbox and email delivery state.
 
 Do not manually stamp legacy databases or run `downgrade base` on a database you want to keep. The baseline downgrade removes ParkShare tables and their data. SQL-only/offline migration generation is unsupported because adoption needs a live schema inspection. For a multi-instance deployment, run migrations and initial configuration once before rolling out new application instances.
 

@@ -1,3 +1,4 @@
+from app.services.notifications import confirmed, cancelled, notify
 from datetime import datetime,timedelta
 from typing import Literal
 from pydantic import BaseModel,Field,field_validator,model_validator,ConfigDict
@@ -272,8 +273,11 @@ def pay(id:str,body:Pay,db:DB,u:CurrentUser,request:Request):
     for x in group:
         if body.success:
             x.status='CONFIRMED';x.payment='CAPTURED'
+            confirmed(db, x, s)
             db.add(Ledger(booking_id=x.id,kind='CAPTURE',gross=x.gross,commission=x.commission,payout=x.payout))
-        else:x.status='CANCELLED';x.payment='FAILED'
+        else:
+            x.status='CANCELLED';x.payment='FAILED'
+            notify(db, x, x.driver_id, "failed", "Payment failed", "The hold was released. No booking was confirmed.")
         audit(db,u.id,'payment.'+x.payment,x.id)
     db.commit();return [booking_view(db,x,u,request.app.state.settings.jwt_secret) for x in group]
 @router.get('/bookings')
@@ -291,7 +295,8 @@ def bookings(db:DB,u:CurrentUser,request:Request,response:Response,limit:PageLim
 def cancel(id:str,db:DB,u:CurrentUser,request:Request):
     b=get_booking(db,u,id)
     if 'guard' in roles(u):fail(403,'Guards cannot cancel bookings.')
-    lock_space(db,b.space_id);db.refresh(b)
+    space=lock_space(db,b.space_id);db.refresh(b)
+    amt=None
     if b.status=='CANCELLED':return booking_view(db,b,u,request.app.state.settings.jwt_secret)
     if b.status not in ('HELD','CONFIRMED'):fail(409,'Booking cannot be cancelled now.')
     if b.payment=='CAPTURED':
@@ -302,6 +307,7 @@ def cancel(id:str,db:DB,u:CurrentUser,request:Request):
         db.add(Ledger(booking_id=b.id,kind='REFUND',gross=-amt,commission=-c,payout=-(amt-c)))
         b.payment='REFUNDED' if full else 'PARTIAL_REFUND'
     else:b.payment='RELEASED'
+    cancelled(db, b, space, amt)
     b.status='CANCELLED';audit(db,u.id,'booking.cancelled',b.id);db.commit();return booking_view(db,b,u,request.app.state.settings.jwt_secret)
 class Access(Strict):
     otp:str|None=Field(default=None,pattern=r'^[0-9]{6}$')

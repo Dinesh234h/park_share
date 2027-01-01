@@ -174,6 +174,9 @@ def test_verified_capture_and_duplicate_callbacks_single_ledger(client,demo,held
     assert post(client,order_path(held,"verify"),demo["driver"],proof).json()["status"]=="CAPTURED"
     with client.app.state.session_factory() as db:
         assert len(list(db.scalars(select(Ledger).where(Ledger.booking_id==held["id"]))))==1
+    for role, kind in (("driver","confirmed"), ("owner","new_reservation")):
+        inbox = client.get("/api/notifications", headers=demo[role]).json()
+        assert [item["kind"] for item in inbox["items"]] == [kind]
     assert post(client,f"/bookings/{held['id']}/cancel",demo["driver"]).status_code==409
     row=next(x for x in client.get("/api/bookings",headers=demo["driver"]).json() if x["id"]==held["id"])
     assert row["payment_provider"]=="RAZORPAY_TEST" and row["gateway_status"]=="CAPTURED"
@@ -201,6 +204,8 @@ def test_late_capture_requires_review_then_verified_full_refund(client,demo,held
     p.update(status="refunded",amount_refunded=p["amount"])
     assert post(client,order_path(held,"reconcile"),demo["admin"]).json()["status"]=="REFUNDED_UNFULFILLED"
     assert_unfulfilled(client,held)
+    inbox = client.get("/api/notifications", headers=demo["driver"]).json()
+    assert [item["kind"] for item in inbox["items"]] == ["refunded_unfulfilled","review_required"]
     assert client.get("/api/admin/payments",headers=demo["driver"]).status_code==403
 
 

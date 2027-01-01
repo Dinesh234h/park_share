@@ -2,3 +2,4 @@ from app.models.accounts import AuditLog, Configuration, Role, User, UserRole, A
 
 __all__ = ["AuditLog", "Configuration", "Role", "User", "UserRole"]
 from app.models.market import Space, Vehicle, Booking, Ledger, Dispute, GuardAssignment, GatewayOrder
+from app.models.notification import Notification

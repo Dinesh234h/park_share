@@ -75,6 +75,10 @@ with sync_playwright() as p:
     expect(page.get_by_role('heading',name='Sandbox checkout')).to_be_visible()
     page.get_by_role('button',name='Simulate successful payment').click()
     expect(page.get_by_text('Sandbox payment captured!',exact=False)).to_be_visible()
+    page.get_by_role('link',name='Notifications, 1 unread').click()
+    expect(page.get_by_role('heading',name='Booking confirmed')).to_be_visible()
+    page.get_by_role('button',name='Mark as read',exact=True).click()
+    expect(page.get_by_role('link',name='Notifications, 0 unread')).to_be_visible()
     page.get_by_role('link',name='Bookings',exact=True).click()
     expect(page.get_by_text('ENTRY OTP · one-time credential').first).to_be_visible()
     with page.expect_download() as d:
@@ -83,6 +87,15 @@ with sync_playwright() as p:
     assert open(path,'rb').read(4)==b'%PDF'
     page.get_by_label('Switch demo account').select_option('owner')
     expect(page.get_by_role('heading',name='Welcome, Asha')).to_be_visible()
+    page.get_by_role('link',name='Notifications, 1 unread').click()
+    expect(page.get_by_role('heading',name='New reservation')).to_be_visible()
+    page.get_by_role('button',name='Switch to dark theme').click()
+    page.set_viewport_size({'width':360,'height':850})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'mobile inbox overflow'
+    page.get_by_role('button',name='Mark all as read').click()
+    expect(page.get_by_role('link',name='Notifications, 0 unread')).to_be_visible()
+    page.set_viewport_size({'width':1440,'height':1000})
+    page.get_by_role('button',name='Switch to light theme').click()
     page.get_by_role('link',name='Earnings',exact=True).click()
     revenue=page.locator('.revenue-distribution')
     expect(revenue.get_by_text('Owner share',exact=True)).to_be_visible()

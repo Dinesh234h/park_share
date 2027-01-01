@@ -69,6 +69,13 @@ export function AuthProvider({children}) {
     })
   }
   async function request(path,options={}) {
+    const data=await authorizedRequest(path,options)
+    if(!offline&&options.method==='POST'&&path.startsWith('/bookings/')){
+      window.dispatchEvent(new Event('parkshare:inbox'))
+    }
+    return data
+  }
+  async function authorizedRequest(path,options={}) {
     const {token,sessionId}=current.current, mark=epoch.current
     try {
       const result=await api(path,{...options,token})
