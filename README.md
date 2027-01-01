@@ -14,7 +14,7 @@ Both drivers may see the same search result. The API checks availability again w
 
 | Layer | Implementation |
 | --- | --- |
-| Web | React, Vite, responsive CSS themes and motion, Leaflet, optional OpenStreetMap tiles and local QR decoding |
+| Web | React, Vite, responsive CSS themes and motion, Leaflet, automatically loaded OpenStreetMap tiles and local QR decoding |
 | API | Python 3.12, FastAPI, SQLAlchemy, Argon2id and revocable sessions |
 | Storage | PostgreSQL 16 with Alembic migrations, SQLite for local evaluation |
 | Operations | Background maintenance, signed QR passes, OTP fallback and PDF receipts |
@@ -147,7 +147,7 @@ Alembic revision 0003 adds five composite indexes for geographic candidate filte
 
 - On **Find parking**, use a supported locality, choose a destination on the Leaflet map, or use your device location with browser permission. Press **Search** to apply changes; the radius circle and approximate parking pins update together. GPS requires a secure context (HTTPS or localhost). It is not required for the app.
 - Click a parking marker to select a bay from its popup. Multiple bays in the same public grid cell share one marker. Search, filtering and checkout remain usable if the street map cannot load.
-- Street tiles can be enabled with **Load street map**. The browser requests the visible area from OpenStreetMap only after that choice. Attribution is displayed and no tile prefetch or offline cache is implemented. The offline HTML preview remains self-contained and uses only its illustrative map.
+- Street tiles load automatically when Find parking opens. The browser requests the visible geographic area from OpenStreetMap; attribution is displayed, and no tile prefetch or offline cache is implemented. If the provider is unavailable, approximate markers, search and booking still work, and a retry control appears. The offline HTML preview remains self-contained and uses only its illustrative map.
 - The public API accepts either the existing `area=Indiranagar` parameter or a `lat=12.9784&lon=77.6408` pair; do not combine them. Coordinates must be inside the Bengaluru pilot rectangle (latitude 12.75–13.20, longitude 77.35–77.90). Example: `GET /api/search?lat=12.9784&lon=77.6408&start=...&end=...&radius=2` (future timezone-aware dates).
 - New owner/manager listings may include both private `lat` and `lon`; omitted coordinates retain the synthetic locality pin. Search returns a 0.01° grid point, not the private point, and omits building/bay/address fields. The radius filter, distance and score use the same public point to avoid exposing precise locations via repeated distance queries. This is an approximate straight-line search, not road distance. Exact pins are visible only in authorized private listing views and the booking driver's confirmed/active/completed booking response. Names and user-supplied content can still identify places; production moderation is needed.
 - Use synthetic locations for demos. Device coordinates enter search query parameters (and may appear in HTTP access logs); do not enable sensitive query logging in production. The confirmed demo pin link opens OSM only on a user click; there is no address geocoder, turn-by-turn navigation or real availability guarantee.

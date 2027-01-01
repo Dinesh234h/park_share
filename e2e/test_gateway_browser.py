@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory() as temp:
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=os.getenv("CHROMIUM","/usr/bin/chromium"),headless=True,args=["--no-sandbox"])
             page=browser.new_page(viewport={"width":1440,"height":1000})
+            page.route("https://tile.openstreetmap.org/**",lambda route:route.abort())
             errors=[]; loads=[]
             page.on("pageerror",lambda e:errors.append(str(e)))
             def checkout_script(route):

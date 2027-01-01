@@ -5,7 +5,7 @@ The React app and FastAPI API share one origin in the bundled build. The API ser
 ```mermaid
 flowchart LR
     Browser[React browser] --> API[FastAPI]
-    Browser -->|Optional street tiles| OSM[OpenStreetMap]
+    Browser -->|Visible street tiles| OSM[OpenStreetMap]
     Browser -->|Test checkout| Gateway[Razorpay test]
     Gateway -->|Webhook| API
     API -->|Order and verification| Gateway
