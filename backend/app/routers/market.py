@@ -381,3 +381,12 @@ def analytics(db: DB, u: CurrentUser, days: int = Query(7, ge=1, le=90)):
     if not roles(u).intersection({'owner', 'manager', 'admin'}):
         fail(403, 'Operator access required.')
     return summarize(db, None if 'admin' in roles(u) else u.id, days, utc_now())
+
+
+@router.get('/reports/demand-forecast', tags=['Demand forecast'])
+def demand_forecast(db: DB, u: CurrentUser):
+    """Next seven complete IST days; same operator scope as analytics."""
+    if not roles(u).intersection({'owner', 'manager', 'admin'}):
+        fail(403, 'Operator access required.')
+    from app.services.hourly_demand import report
+    return report(db, None if 'admin' in roles(u) else u.id, utc_now())

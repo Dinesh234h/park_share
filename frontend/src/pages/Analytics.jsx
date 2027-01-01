@@ -2,6 +2,7 @@ import React,{useState,useEffect} from 'react'
 import {useAuth} from '../context/Auth'
 import {CarFront,CalendarDays,Wallet,ChartColumn} from 'lucide-react'
 import AnimatedValue from '../components/AnimatedValue'
+import HourlyDemandForecast from '../components/HourlyDemandForecast'
 
 const money = value => (value/100).toLocaleString('en-IN',{style:'currency',currency:'INR'})
 const hour = h => String(h).padStart(2,'0')+':00'
@@ -80,6 +81,7 @@ export default function Analytics(){
           {Object.keys(data.statuses).length?<Bars rows={Object.entries(data.statuses)}/>:<p>No bookings in this period.</p>}
         </section>
       </div>
+      <HourlyDemandForecast revision={revision}/>
       <Forecast report={data.forecast}/>
       <small>Updated {new Date(data.as_of).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST · Today is a partial day.</small>
     </>}

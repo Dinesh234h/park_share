@@ -18,7 +18,7 @@ Both drivers may see the same search result. The API checks availability again w
 | API | Python 3.12, FastAPI, SQLAlchemy, Argon2id and revocable sessions |
 | Storage | PostgreSQL 16 with Alembic migrations, SQLite for local evaluation |
 | Operations | Background maintenance, signed QR passes, OTP fallback and PDF receipts |
-| Analytics | Live occupancy, ledger totals and a [seven-day booking forecast](docs/FORECAST.md) |
+| Analytics / ML | Live occupancy, ledger totals, seven-day forecast and [hourly Random Forest demand/availability estimates](docs/FORECAST.md) with chronological holdout metrics |
 | Delivery | Docker Compose, GitHub Actions, pytest and Playwright |
 
 **Demo scope.** Use synthetic data only. Checkout uses local simulation or Razorpay test mode. The forecast shows a labeled example when history is sparse. The downloadable Docker image is for evaluation. There is no public production service.
@@ -27,7 +27,7 @@ Both drivers may see the same search result. The API checks availability again w
 
 1. Start the full app below. Choose **Driver → Find parking** and calculate a quote for an available bay.
 2. Acquire a hold, simulate payment and open **Bookings** to view the receipt and entry pass.
-3. Switch to **Owner → Analytics**. Compare occupancy with booking starts and expand the synthetic example if offered. The standalone HTML preview covers only a subset of these flows.
+3. Switch to **Owner → Analytics**. Compare occupancy with booking starts. Explore the hourly demand forecast, day/hour controls and model evaluation, then expand the original daily forecast if offered. A fresh demo clearly labels generated example data. The standalone HTML preview covers only a subset of these flows.
 
 ## Run the isolated Docker demo
 
