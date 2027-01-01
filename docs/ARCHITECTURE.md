@@ -63,7 +63,7 @@ The PostgreSQL GiST exclusion constraint rejects intersecting half-open interval
 - [Reservation and operator tests](../backend/tests/test_market.py)
 - [Migration and legacy data tests](../backend/tests/test_migrations.py)
 - [Session replay tests](../backend/tests/test_sessions.py)
-- [Forecast tests](../backend/tests/test_forecast.py)
+- [Daily forecast tests](../backend/tests/test_forecast.py) and [hourly ML tests](../backend/tests/test_hourly_demand.py)
 - [Container smoke test](../e2e/container_smoke.py)
 
 The [deployment guide](../README.md#deployment-handoff) covers private staging. Before public use, review TLS and proxy settings, distributed rate limiting, account recovery, backups, load tests, privacy practices and payment-provider requirements.

@@ -14,7 +14,7 @@ Follow this with one change you personally made, a test you ran and one limitati
 | 1–2 min | Quote, hold and simulate payment | A quote leaves the bay available. A hold temporarily reserves it. |
 | 2–3 min | Open the receipt and entry pass | Money is stored in paise. A QR image alone cannot authorize entry. |
 | 3–4 min | Switch to Owner and open Analytics | Explain how a confirmed reservation can coexist with zero current occupancy. |
-| 4–5 min | Expand the synthetic forecast example and open a passing CI run | Explain the validation window and what the automated checks prove. |
+| 4–5 min | Expand the synthetic forecast example and open a passing CI run | Explain the hourly Random Forest vs seasonal benchmark, chronological holdout and what the automated checks prove. |
 
 For a gate demonstration use a fresh seeded booking within its entry window. A future booking should reject early check-in. Use only synthetic data. Avoid projecting credentials, tokens or environment files.
 
@@ -42,10 +42,10 @@ Active check-ins divided by live bays at refresh time. With zero live bays the p
 One booking can have a capture and a refund. Counting rows after that join counts the booking twice. Aggregate starts and signed ledger amounts separately.
 
 **8. How does the forecast work?**  
-It uses 56 complete IST days. Six weeks train weekday ridge regression and the final two compare it with a constant mean using mean absolute error. The mean wins ties. The chosen method is refitted on eight weeks to predict the next seven days.
+The daily forecast uses weekday ridge regression versus a constant mean. The hourly forecast uses calendar features for Random Forest regression versus an hour-of-week seasonal mean, separately for starts and reserved bays. Chronological 42/7/7-day training, validation and independent test windows prevent future labels from selecting the algorithm. The winner refits on all 56 complete days.
 
 **9. Can you claim a prediction accuracy percentage?**  
-No representative production evaluation exists. MAE measures the average absolute difference in starts per day. The holdout guides model selection. An independent evaluation would require later data or rolling backtests. The synthetic example demonstrates mechanics only.
+No representative production evaluation exists. MAE measures absolute error in starts or bays per hour; RMSE penalizes larger errors. The hourly feature tests the choice on a separate seven-day holdout. It still needs representative production data and rolling backtests before making generalized performance claims. The synthetic example demonstrates mechanics only.
 
 **10. What would you change for a public launch?**  
 Prioritize shared rate limits, monitoring, restore drills, privacy review, HTTPS and payment integration review. Test concurrent reservations at realistic load. The current CI smoke test verifies startup and key requests, without measuring throughput.
@@ -66,7 +66,7 @@ Choose two that reflect your personal contribution. Use “contributed to” for
 
 ### ML engineer
 
-- Implemented a seven-day booking-start forecast using weekday ridge regression, a chronological validation split and a historical-mean baseline.
+- Implemented hourly booking-demand and reserved-bay forecasting with Scikit-learn Random Forest, seasonal baseline comparison, chronological model selection, independent retrospective test MAE/RMSE, and a labeled deterministic simulation for sparse histories.
 - Added cold-start checks and a separate synthetic demonstration for accounts with limited booking history.
 
 [Architecture and data model](ARCHITECTURE.md) · [Forecast assumptions](FORECAST.md) · [Run the project](../README.md)

@@ -198,3 +198,46 @@ def test_operator_analytics(client, demo):
         earnings = client.get('/api/reports/earnings', headers=demo[role]).json()
         assert sum(d['gross'] for d in report['daily']) == earnings['gross']
         assert sum(d['payout'] for d in report['daily']) == earnings['payout']
+
+
+def test_hourly_demand_endpoint(client, demo):
+    path = '/api/reports/demand-forecast'
+    for role in ('guard', 'driver'):
+        assert client.get(path, headers=demo[role]).status_code == 403
+    sample = client.get(path, headers=demo['owner']).json()
+    assert sample['synthetic'] and len(sample['values']) == 168
+    assert all(v['eligible_bays'] == 20 and v['known_reserved'] is None for v in sample['values'])
+    # Add 56 complete IST days of bookings to one owner, not the manager.
+    today = utc_now().astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    with client.app.state.session_factory() as db:
+        source = db.scalar(select(Booking).where(Booking.status == 'COMPLETED').limit(1))
+        template = {c.name: getattr(source,c.name) for c in Booking.__table__.columns
+                    if c.name not in ('id','group_id','credential_version','start','end','expires','created_at','entry','exit')}
+        for day in range(1,57):
+            start = today-timedelta(days=day)+timedelta(hours=9)
+            db.add(Booking(**template,group_id=uid(),start=start,end=start+timedelta(hours=2),
+                           expires=start,created_at=start-timedelta(days=1),entry=start,exit=start+timedelta(hours=2)))
+        # Known reservation in a normally open hour, and a blackout in another.
+        start = today+timedelta(days=1,hours=14)
+        template.update(status='CONFIRMED')
+        db.add(Booking(**template,group_id=uid(),start=start,end=start+timedelta(hours=1),
+                       expires=start,created_at=today))
+        space = db.get(Space,template['space_id'])
+        space.blackouts=[{'start': (start+timedelta(hours=1)).isoformat(),
+                          'end': (start+timedelta(hours=2)).isoformat()}]
+        db.commit()
+    response=client.get(path,headers=demo['owner'])
+    assert response.status_code==200,response.text
+    report=response.json()
+    assert not report['synthetic'] and report['active_days']==56
+    assert report['observed_starts']>=56 and report['inventory_count']==7
+    assert report['values'][14]['known_reserved']==1
+    assert report['values'][14]['reserved']>=1
+    assert report['values'][15]['eligible_bays']==6
+    assert all(0<=v['reserved']<=v['eligible_bays'] and v['available']>=0
+               and abs(v['reserved']+v['available']-v['eligible_bays'])<.011 for v in report['values'])
+    manager=client.get(path,headers=demo['manager']).json()
+    assert manager['synthetic'] and manager['observed_starts']==0
+    admin=client.get(path,headers=demo['admin']).json()
+    assert not admin['synthetic'] and admin['inventory_count']==57
+    assert admin['values'][14]['known_reserved']==1

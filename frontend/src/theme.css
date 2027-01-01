@@ -336,3 +336,56 @@ table{font-variant-numeric:tabular-nums}th{color:var(--muted);background:var(--s
 @media(max-width:620px){.skeleton-card>span:last-child{grid-column:1/-1;justify-self:end}}
 /* A stable screenshot/print keeps the true values and finished visual state. */
 @media print{*{animation:none!important;transition:none!important}.market-side,.theme-toggle{display:none!important}.market-shell{display:block!important}}
+
+/* Hourly ML forecast, using the existing Urban Mint / Midnight Drive tokens. */
+.demand-panel{display:grid;gap:18px;min-width:0}
+.demand-heading,.demand-title,.demand-chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.demand-title{justify-content:flex-start;flex-wrap:nowrap}
+.demand-title .metric-icon{flex-shrink:0;margin:0}
+.demand-heading h2,.demand-chart-head h3,.demand-metric-model h3{margin:0}
+.demand-title p{margin:4px 0 0}
+.demand-source{font-size:12px;padding:6px 12px;border-radius:999px;font-weight:700;border:1px solid var(--line)}
+.demand-source.example{background:color-mix(in srgb,var(--commission) 22%,var(--surface));color:var(--ink)}
+.demand-source.history{background:color-mix(in srgb,var(--chart) 20%,var(--surface));color:var(--ink)}
+.demand-insight{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-left:3px solid var(--chart);border-radius:12px;padding:13px;background:var(--surface-soft);font-size:13px;line-height:1.55}
+.demand-insight svg{flex-shrink:0;margin-top:2px;color:var(--chart)}
+.demand-insight.example{border-left-color:var(--commission)}
+.demand-insight.example svg{color:var(--commission)}
+.demand-days{display:flex;flex-wrap:wrap;gap:7px}
+.demand-day,.demand-tabs button{border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;border-radius:10px;padding:8px 12px;min-height:36px;cursor:pointer;font-weight:600}
+.demand-day.active,.demand-tabs button.active{background:var(--chart);color:#052a25;border-color:var(--chart);font-weight:800}
+:root[data-theme="light"] .demand-day.active,:root[data-theme="light"] .demand-tabs button.active{color:white;background:#147f68}
+.demand-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+.demand-kpis>div{display:grid;gap:4px;border:1px solid var(--line);border-radius:14px;padding:12px;background:linear-gradient(135deg,var(--surface),var(--surface-soft))}
+.demand-kpis svg{color:var(--chart)}
+.demand-kpis span,.demand-kpis small{color:var(--muted);font-size:12px}
+.demand-kpis strong{font-size:21px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.demand-tabs{display:flex;gap:5px;flex-wrap:wrap}
+.demand-chart-scroll{overflow-x:auto;min-width:0;padding:3px 2px 7px}
+.demand-chart{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:5px;min-width:530px}
+.demand-column{display:grid;gap:7px;min-width:0}
+.demand-column>small{font-size:10px;color:var(--muted);white-space:nowrap}
+.demand-hour{height:145px;width:100%;padding:2px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;border-radius:8px;border:1px solid transparent;background:var(--chart-track);cursor:pointer;min-height:0;outline-offset:2px}
+.demand-hour.selected{border-color:var(--ink);outline:1px solid var(--chart)}
+.demand-hour:hover,.demand-hour:focus-visible{border-color:var(--chart)}
+.demand-stack{width:100%;display:flex;flex-direction:column;justify-content:flex-end;border-radius:5px;overflow:hidden;min-height:0}
+.demand-free,.demand-reserved,.demand-starts{display:block;min-height:0;transition:height .2s ease,flex .2s ease}
+.demand-free{background:linear-gradient(180deg,var(--chart-end),var(--chart));width:100%}
+.demand-reserved{background:var(--commission);width:100%}
+.demand-starts{background:linear-gradient(180deg,var(--chart-end),var(--chart));width:100%;border-radius:5px 5px 2px 2px}
+.demand-legend,.demand-detail{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.demand-legend>span{display:flex;align-items:center;gap:6px}
+.demand-legend i{display:inline-block;width:11px;height:11px;border-radius:3px}
+.demand-detail{padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-soft)}
+.demand-detail strong{color:var(--ink)}
+.demand-note{font-size:12px;line-height:1.55;margin:0}
+.demand-evaluation{border-top:1px solid var(--line);padding-top:14px}
+.demand-evaluation summary{font-weight:750;cursor:pointer;color:var(--ink);margin-bottom:8px}
+.demand-evaluation>p{font-size:12px;line-height:1.5;margin:10px 0}
+.demand-model-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}
+.demand-metric-model{padding:12px;border:1px solid var(--line);border-radius:12px;min-width:0}
+.demand-metric-model p{font-size:12px;margin:4px 0 10px}
+.demand-metric-model td,.demand-metric-model th{font-size:11px;padding:8px 5px}
+.demand-model-winner{background:color-mix(in srgb,var(--chart) 13%,transparent)}
+.demand-winner{display:block;color:var(--muted);font-size:10px;font-weight:600}
+@media (prefers-reduced-motion:reduce){.demand-free,.demand-reserved,.demand-starts{transition:none}}
