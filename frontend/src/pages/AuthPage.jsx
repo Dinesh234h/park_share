@@ -2,6 +2,8 @@ import React,{useState} from 'react'
 import {Link,Navigate,useNavigate} from 'react-router-dom'
 import {ArrowRight, MapPin, LockKeyhole, Building2, CarFront, CircleCheck, AlertCircle, Eye, EyeOff, UserRound, ShieldCheck, Settings} from 'lucide-react'
 import Brand from '../components/Brand'
+import ThemeToggle from '../components/ThemeToggle'
+import {openParking} from '../components/ParkingVisual'
 import {RoleChoices} from '../components/Roles'
 import {useAuth} from '../context/Auth'
 
@@ -26,11 +28,7 @@ export default function AuthPage({register=false}){
   <aside className="intro">
    <div className="intro-top"><Brand/><span className="pilot"><MapPin size={13}/> Bengaluru pilot</span></div>
    <div className="intro-content">
-    <div className="illustration" aria-hidden="true">
-      <div className="parking-header"><span className="lot-icon">P</span><div><b>Neighbourhood parking</b><small>Mallathahalli, Bengaluru</small></div></div>
-      <div className="parking-lot"><div className="space"><CarFront size={36}/></div><div className="space vacant"><CircleCheck size={22}/><small>Available</small></div><div className="space"><CarFront size={36}/></div></div>
-      <div className="parking-footer"><Building2 size={17}/> Shared spaces, better cities.</div>
-    </div>
+    <figure className="intro-photo"><img src={openParking} alt="Illustrative residential parking with tree-lined bays" width="900" height="600"/><div className="intro-photo-pill"><span><CarFront size={23}/></span><div><b>Better parking starts nearby</b><small>Browse spaces in the Bengaluru pilot</small></div></div><figcaption>Illustrative parking image</figcaption></figure>
     <h1>More parking.<br/><span>Less searching.</span></h1>
     <p>Connect people who have unused parking with people who need it.</p>
     <div className="intro-benefits"><span><LockKeyhole size={17}/> Secure accounts</span><span><Building2 size={17}/> Built for local communities</span></div>
@@ -38,7 +36,7 @@ export default function AuthPage({register=false}){
   </aside>
   <section className="auth-side">
    <div className="mobile-brand"><Brand/></div>
-   <div className="auth-top"><span>{register?'Already registered?':'New to ParkShare?'}</span><Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'} <ArrowRight size={15}/></Link></div>
+   <div className="auth-top"><Link className="explore-link" to="/welcome">Explore ParkShare</Link><ThemeToggle/><span>{register?'Already registered?':'New to ParkShare?'}</span><Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'} <ArrowRight size={15}/></Link></div>
    <div className="auth-form-wrap">
     <h2>{register?'Create your account':'Welcome back'}</h2>
     <p className="muted">{register?'Choose how you want to use ParkShare.':'Sign in to manage your ParkShare account.'}</p>

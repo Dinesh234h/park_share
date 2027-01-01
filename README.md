@@ -4,7 +4,9 @@
 
 [Run on Windows](#quick-start-windows-1011) · [Run with Docker](#run-the-isolated-docker-demo) · [Architecture and data model](docs/ARCHITECTURE.md) · [Demo and interview guide](docs/INTERVIEW.md) · [CI runs](https://github.com/Dinesh234h/park_share/actions)
 
-![ParkShare driver dashboard from the demo](docs/previews/marketplace-dashboard.png)
+![ParkShare driver dashboard — Urban Mint](docs/previews/urban-dashboard-light.webp)
+
+[Light and dark themes, landing page and analytics screenshots](docs/UI_DESIGN.md)
 
 ## What happens when two drivers choose the same bay?
 
@@ -12,7 +14,7 @@ Both drivers may see the same search result. The API checks availability again w
 
 | Layer | Implementation |
 | --- | --- |
-| Web | React, Vite, Leaflet, optional OpenStreetMap tiles and local QR decoding |
+| Web | React, Vite, responsive CSS themes and motion, Leaflet, optional OpenStreetMap tiles and local QR decoding |
 | API | Python 3.12, FastAPI, SQLAlchemy, Argon2id and revocable sessions |
 | Storage | PostgreSQL 16 with Alembic migrations, SQLite for local evaluation |
 | Operations | Background maintenance, signed QR passes, OTP fallback and PDF receipts |
@@ -52,7 +54,7 @@ For a private staging deployment, run the image's default command on a managed c
 1. Extract the ZIP to a normal folder.
 2. To explore without setup, open `preview/ParkShare_Interactive_Preview.html` using Chrome or Edge. It uses the browser-only adapter and synthetic local state, not the backend.
 3. For the actual application, install Python 3.12, then double-click `START_WINDOWS.bat`. The first run installs Python packages, creates the local database, seeds synthetic data and opens http://127.0.0.1:8000. Allow a few seconds for the server to start, then refresh.
-4. Click one of the five demo role buttons. Sign-in credentials are below. Switch roles from the sidebar.
+4. Click one of the five demo role buttons. Sign-in credentials are below. Switch roles from the sidebar. Select **Dark** or **Light** in the header to switch themes, or **Explore ParkShare** from login to view the new public introduction page.
 
 The pre-built React frontend is included, so Node is not needed to run the bundled build. Keep the server terminal open. Use Ctrl+C to stop it. Use the offline preview when there is no Python installation or internet for installing dependencies.
 
