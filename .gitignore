@@ -16,3 +16,5 @@ coverage/
 
 # Ignore dependency symlinks as well as directories
 node_modules
+
+.env.configure-*/

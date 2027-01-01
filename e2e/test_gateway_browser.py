@@ -70,13 +70,18 @@ with tempfile.TemporaryDirectory() as temp:
             page.get_by_role("button",name="Reserve",exact=True).first.click()
             page.get_by_role("button",name="Calculate server quote").click()
             expect(page.get_by_text("Total to pay · INR")).to_be_visible()
-            page.get_by_role("button",name="Acquire hold & continue").click()
+            with page.expect_response(lambda r:r.url.endswith("/api/bookings") and r.request.method=="POST") as hold:
+                page.get_by_role("button",name="Acquire hold & continue").click()
+            rows=hold.value.json()
+            assert all(row["status"]=="HELD" and row["payment"]=="AWAITING" and "otp" not in row for row in rows)
             expect(page.get_by_role("heading",name="Razorpay test checkout")).to_be_visible()
+            expect(page.get_by_text("Reservation held · payment pending")).to_be_visible()
             expect(page.get_by_role("button",name="Simulate successful payment")).to_have_count(0)
             assert not loads
             page.get_by_role("button",name="Pay with Razorpay (test)").click()
             expect(page.get_by_text("Checkout closed.",exact=False)).to_be_visible()
             assert len(loads)==1 and fake.creates==1
+            expect(page.get_by_text("Reservation held · payment pending")).to_be_visible()
             oid=next(iter(fake.orders))
             proof=fake.capture(oid)
             page.evaluate("(proof)=>{window.__mockProof=proof}",proof)

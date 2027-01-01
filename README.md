@@ -153,7 +153,7 @@ Alembic revision 0003 adds five composite indexes for geographic candidate filte
 
 ## Razorpay test-mode integration (optional)
 
-ParkShare defaults to `local_demo`, so a fresh download still runs with no external payment account. See [test-payment setup and interview notes](docs/RAZORPAY_TEST_PAYMENTS.md) for step-by-step setup. The optional mode creates Razorpay test orders server-side, verifies callback and webhook signatures, checks captured payment and paid order facts with the provider, and atomically confirms the booking group. It never accepts live keys. The offline file has only its local simulation.
+ParkShare defaults to `local_demo`, so a fresh download still runs with no external payment account. To open the Razorpay-hosted checkout on Windows, stop ParkShare and run `SETUP_RAZORPAY_TEST.bat` after you obtain your own Test Mode API keys. Restart using `START_WINDOWS.bat`; never enter live keys or commit the local `.env` file. See [test-payment setup and interview notes](docs/RAZORPAY_TEST_PAYMENTS.md) for step-by-step setup. The optional mode creates Razorpay test orders server-side, verifies callback and webhook signatures, checks captured payment and paid order facts with the provider, and atomically confirms the booking group. It never accepts live keys. The offline file has only its local simulation.
 
 Run the isolated mocked checkout browser test from repository root with `python e2e/test_gateway_browser.py` (set CHROMIUM as for the other browser tests). It uses fake credentials and intercepts the external script. All automated payment tests use a fake provider; an actual Razorpay Test Mode transaction must be verified using your own sandbox credentials before claiming an end-to-end live-provider integration.
 
