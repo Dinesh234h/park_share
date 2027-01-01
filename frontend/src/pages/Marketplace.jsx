@@ -6,6 +6,7 @@ import {payWithRazorpay} from '../services/razorpay'
 import {Link,NavLink,Outlet} from 'react-router-dom'
 import {CarFront,MapPin,CalendarDays,LayoutDashboard,ShieldCheck,Wallet,Building2,Search,LogOut,UserRound,Settings,Ticket,ArrowRight,Plus,CheckCircle2,Clock,Map,ParkingSquare,KeyRound,ClipboardList,ChevronDown,Download,AlertCircle,MessageSquare,RefreshCw} from 'lucide-react'
 import Brand from '../components/Brand'
+import RecommendationControls,{MatchExplanation} from '../components/RecommendationControls'
 import ThemeToggle from '../components/ThemeToggle'
 import AnimatedValue from '../components/AnimatedValue'
 import ParkingVisual,{openParking,coveredParking} from '../components/ParkingVisual'
@@ -60,12 +61,23 @@ export function Discover(){
    setLocationNotice('Waiting for device location permission…')
    navigator.geolocation.getCurrentPosition(p=>choosePin([p.coords.latitude,p.coords.longitude]),()=>setLocationNotice('Location unavailable or denied. Choose a locality or map pin.'),{timeout:10000,maximumAge:0,enableHighAccuracy:false})
  }
- const search=async(nextSort=sort,previous=null)=>{
+ const [priority,setPriority]=useState('balanced'),[summary,setSummary]=useState(null)
+ const changeRanking=(mode,preference='balanced')=>{
+   setSort(mode);setPriority(preference);search(mode,snapshot,preference)
+ }
+ const search=async(nextSort=sort,previous=null,nextPriority=priority)=>{
+   setSummary(null);setRows([])
    setBusy(true);setError('');setChosen(null);setQ(null);setHeld(null)
    const next=previous||{origin:pin||localities[area],radius:Number(radius),start,end,category,area,pin}
    const location=next.pin?{lat:next.pin[0],lon:next.pin[1]}:{area:next.area}
    try{
-     setRows(await api('/search?'+new URLSearchParams({...location,start:iso(next.start),end:iso(next.end),vehicle:next.category,radius:next.radius,sort:nextSort})))
+     const params={...location,start:iso(next.start),end:iso(next.end),vehicle:next.category,radius:next.radius}
+     if(nextSort==='personal'&&!offlinePreview){
+       const data=await request('/recommendations?'+new URLSearchParams({...params,priority:nextPriority}))
+       setRows(data.results);setSummary(data)
+     }else{
+       setRows(await api('/search?'+new URLSearchParams({...params,sort:nextSort})))
+     }
      setSnapshot(next);setLocationNotice('')
    }catch(e){setError(e.message);setRows([])}finally{setBusy(false)}
  }
@@ -104,8 +116,10 @@ export function Discover(){
 
  return <><section className="discover-banner"><div><Heading title="Find parking" subtitle="Verified spaces near your destination · All times IST"/><p className="discover-location"><MapPin size={15}/> Bengaluru pilot</p></div><img src={openParking} alt="" aria-hidden="true" width="900" height="600"/></section><form className="search-panel" onSubmit={e=>{e.preventDefault();search()}}><label>Destination<select value={area} onChange={e=>{setArea(e.target.value);setPin(null);setPicking(false);setLocationNotice('')}}>{areas.map(a=><option key={a}>{a}</option>)}</select></label><label>Arrival (IST)<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Departure (IST)<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)} required/></label><label>Vehicle<select value={category} onChange={e=>setCategory(e.target.value)}>{['Car','SUV','Two-wheeler'].map(a=><option key={a}>{a}</option>)}</select></label><label>Radius<select value={radius} onChange={e=>setRadius(e.target.value)}>{[1,2,5,10].map(a=><option key={a} value={a}>{a} km</option>)}</select></label><button className="primary" disabled={busy}><Search size={18}/> Search</button>
  {!offlinePreview&&<div className="destination-tools"><button type="button" className="secondary" onClick={()=>setPicking(x=>!x)}>{picking?'Cancel map selection':'Choose on map'}</button><button type="button" className="secondary" onClick={locate}>Use my location</button>{pin&&<><span>Selected coordinates: {pin[0]}, {pin[1]}</span><button type="button" className="secondary" onClick={()=>{setPin(null);setPicking(false);setLocationNotice('Locality selected. Press Search.')}}>Use locality instead</button></>}{locationNotice&&<span role="status">{locationNotice}</span>}<small>Device location is optional; it is sent to ParkShare when you search.</small></div>}
- </form>{!chosen&&(error||notice)&&<div className="checkout-feedback"><Notice error={error} success={notice}/>{notice&&<Link to="/dashboard/bookings">Open My bookings <ArrowRight size={16}/></Link>}</div>}<div className="section-title"><div><h2>{rows.filter(x=>filter==='all'||x.kind===filter).length} available spaces</h2><p className="muted">Approximate straight-line distance · fictional pilot locations</p></div><div className="sort-controls"><select aria-label="Filter type" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All spaces</option><option>Residential</option><option>Commercial</option></select><select aria-label="Sort" value={sort} disabled={busy} onChange={e=>{setSort(e.target.value);search(e.target.value,snapshot)}}>{['recommended','price','distance','rating'].map(a=><option key={a} value={a}>{a}</option>)}</select></div></div>
- <div className="results-layout"><div className="result-list" aria-busy={busy}>{!visibleRows.length?(busy?<SearchSkeleton/>:<Empty text="No matching spaces. Try another time or locality."/>):visibleRows.map((x,i)=><article key={x.id} className={'result-card '+(chosen?.id===x.id?'selected-result':'')}><ParkingVisual covered={x.covered}/><div className="result-info"><span className="verified"><ShieldCheck size={14}/> Reviewed · {x.kind}</span><h3>{x.name}</h3><p><MapPin size={14}/>{x.area} · {x.distance.toFixed(2)} km</p><small><span className="rating-star">★</span> {x.rating.toFixed(1)} {x.new_owner?'· New owner':''} · {x.vehicle}</small><details><summary>Why this result?</summary><small>Score {x.score.toFixed(3)} · Distance {x.components[0].toFixed(3)} · Price {x.components[1].toFixed(3)} · Rating {x.components[2].toFixed(3)} · Verified {x.components[3].toFixed(3)}</small></details></div><div className="price-info"><strong>{money(x.rate)}</strong><small>per hour</small><span>{money(x.gross)} total</span><button className="primary" disabled={busy} onClick={()=>choose(x)}>Reserve</button></div></article>)}</div><ParkingMap origin={snapshot.origin} radius={snapshot.radius} rows={visibleRows} onReserve={x=>{if(!busy)choose(x)}} onPin={choosePin} picking={picking} draft={pin}/></div>
+ </form>
+ {!offlinePreview&&<RecommendationControls active={sort==='personal'} priority={priority} summary={summary} busy={busy} change={changeRanking}/>}
+ {!chosen&&(error||notice)&&<div className="checkout-feedback"><Notice error={error} success={notice}/>{notice&&<Link to="/dashboard/bookings">Open My bookings <ArrowRight size={16}/></Link>}</div>}<div className="section-title"><div><h2>{rows.filter(x=>filter==='all'||x.kind===filter).length} available spaces</h2><p className="muted">Approximate straight-line distance · fictional pilot locations</p></div><div className="sort-controls"><select aria-label="Filter type" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All spaces</option><option>Residential</option><option>Commercial</option></select><select aria-label="Sort" value={sort} disabled={busy} onChange={e=>changeRanking(e.target.value)}>{!offlinePreview&&<option value="personal">For you</option>}{['recommended','price','distance','rating'].map(a=><option key={a} value={a}>{a}</option>)}</select></div></div>
+ <div className="results-layout"><div className="result-list" aria-busy={busy}>{!visibleRows.length?(busy?<SearchSkeleton/>:<Empty text="No matching spaces. Try another time or locality."/>):visibleRows.map((x,i)=><article key={x.id} className={'result-card '+(chosen?.id===x.id?'selected-result':'')}><ParkingVisual covered={x.covered}/><div className="result-info"><span className="verified"><ShieldCheck size={14}/> Reviewed · {x.kind}</span><h3>{x.name}</h3><p><MapPin size={14}/>{x.area} · {x.distance.toFixed(2)} km</p><small><span className="rating-star">★</span> {x.rating.toFixed(1)} {x.new_owner?'· New owner':''} · {x.vehicle}</small>{x.match&&<span className="match-reason">{x.match.reasons[0]}</span>}<MatchExplanation row={x}/></div><div className="price-info"><strong>{money(x.rate)}</strong><small>per hour</small><span>{money(x.gross)} total</span><button className="primary" disabled={busy} onClick={()=>choose(x)}>Reserve</button></div></article>)}</div><ParkingMap origin={snapshot.origin} radius={snapshot.radius} rows={visibleRows} onReserve={x=>{if(!busy)choose(x)}} onPin={choosePin} picking={picking} draft={pin}/></div>
  {chosen&&<Checkout chosen={chosen} start={iso(snapshot.start)} end={iso(snapshot.end)} held={held} quote={q} vehicles={vs.data?.filter(v=>v.category===snapshot.category)} vehicle={vehicle} setVehicle={v=>{setVehicle(v);setQ(null)}} nights={nightCount} setNights={n=>{setNightCount(n);setQ(null)}} config={paymentConfig} busy={paymentBusy} error={error} action={action} onClose={closeCheckout} offline={offlinePreview}/>}</>
 }
 export function Vehicles(){

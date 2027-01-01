@@ -25,7 +25,7 @@ Both drivers may see the same search result. The API checks availability again w
 
 ## Try it in three minutes
 
-1. Start the full app below. Choose **Driver → Find parking** and calculate a quote for an available bay.
+1. Start the full app below. Choose **Driver → Find parking** and select **Personalize results**. Compare Balanced, Lower cost and Closer first. Expand **Why this result?** to see [how ranking works](docs/RECOMMENDATIONS.md), then calculate a quote for an available bay.
 2. Acquire a hold, simulate payment and open **Bookings** to view the receipt and entry pass.
 3. Switch to **Owner → Analytics**. Compare occupancy with booking starts. Explore the hourly demand forecast, day/hour controls and model evaluation, then expand the original daily forecast if offered. A fresh demo clearly labels generated example data. The standalone HTML preview covers only a subset of these flows.
 
