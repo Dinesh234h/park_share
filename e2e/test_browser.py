@@ -49,6 +49,11 @@ with sync_playwright() as p:
     assert open(path,'rb').read(4)==b'%PDF'
     page.get_by_label('Switch demo account').select_option('owner')
     expect(page.get_by_role('heading',name='Welcome, Asha')).to_be_visible()
+    page.get_by_role('link',name='Earnings',exact=True).click()
+    with page.expect_download(timeout=10000) as statement:
+        page.get_by_role('button',name='Statement PDF').click()
+    with open(statement.value.path(),'rb') as document:
+        assert document.read(5)==b'%PDF-'
     page.get_by_role('link',name='Parking spaces').click()
     page.get_by_role('button',name='Add parking space').click()
     page.get_by_label('Listing name').fill('Browser smoke bay')
